@@ -177,6 +177,11 @@ quick "blocked" failure, which is correct but does not get her into Primm.
   its navmesh does not exist for the pathfinder and every route it can build to the Primm side goes down the highway
   through the wrecks. This is read from the routes in the log; the size of the loaded grid was not read from the
   game.
+- **Corrected 2026-11-13** (todo 54, `long-range-navmesh-map.md`): the underpass is not the only way round and
+  unloaded cells are not the main reason. The pathfinder's triangle search stays inside the chain of navmeshes its
+  own map search picked (highway, highway, Primm), and the only crossing inside that chain is one triangle at the
+  wrecks. A way round through loaded cells exists on the navmesh, west of the highway and back east further south; hop 1
+  landed on it.
 - So at the wrecks the correct answer of everything built so far is "blocked, no way found in the loaded area", and
   she now gets it within about five seconds instead of looping or walking into the wrecks. Getting to Primm from
   there needs a decision about what she should do when the loaded area has no way: see the todo file.

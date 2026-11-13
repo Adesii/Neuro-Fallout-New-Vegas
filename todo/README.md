@@ -44,7 +44,7 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 51 | [Ask for confirmation before changing the followed quest](51-confirm-quest-course-change.md) (idea from Skyrim) | Gameplay actions |
 | 52 | [Send a quest's description the first time she follows it](52-quest-description-on-first-follow.md) (idea from Skyrim) | Context |
 | 53 | [Custom (plugin-defined) quests](53-custom-quests.md) | Quests |
-| 54 | [Plan long routes over the game's map of navmeshes](54-long-range-navmesh-map.md) (research first) | Walker / pathing |
+| 54 | [Plan long routes over the game's map of navmeshes](54-long-range-navmesh-map.md) (research done 2026-11-13: the engine already plans over the map and its triangle search stays inside that chain, which is why it found no other way at the Primm wrecks; recommendation and work breakdown in `docs/design/long-range-navmesh-map.md`; waiting for the designer's decision, nothing built) | Walker / pathing |
 
 ## To verify (implemented, waiting for an in-game test)
 

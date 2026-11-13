@@ -1,6 +1,7 @@
 # 54 - Plan long routes over the game's map of navmeshes (research)
 
-Status: open (research first; nothing built)
+Status: open (research done 2026-11-13, see `docs/design/long-range-navmesh-map.md`; waiting for the designer's
+decision; nothing built)
 Area: Walker / pathing (`src/itr/` pathing, `src/WalkerHandler.cpp`)
 Source: designer, 2026-11-12, from the Primm wrecks (todo 48, third run)
 Related: `to_verify/48-raycast-path-detours.md` (the reroute loop and the hops this would replace or back up),
@@ -66,3 +67,21 @@ check and the grid as now.
 A design note `docs/design/long-range-navmesh-map.md` answers the questions with evidence, and the designer has
 decided whether to build it. If built: from the wrecks north of Primm she walks to the underpass and into Primm
 without hops.
+
+## Research (2026-11-13)
+
+`docs/design/long-range-navmesh-map.md` answers the six questions from the game executable, the reference
+declarations and the navmesh records of `FalloutNV.esm`. Nothing was built or run in the game.
+
+- The engine already plans over this map on every path request, and its triangle search then stays inside the chain
+  of navmeshes it chose. Avoid nodes cannot change the chain.
+- That is why the pathfinder had no other way at the wrecks: the highway navmesh joins the next one through a single
+  triangle at the wrecks, and the way round (west of the highway, south, and back east) lies in loaded cells but
+  outside the engine's chain. The underpass is a second way round, one row outside the loaded cells.
+- Recommended: build it in five stages (the note's work breakdown): log the engine's chain, an engine-free chain
+  search that can leave out a blocked crossing, the engine's map behind it, the Walker following our chain leg by
+  leg where the hops start now (hops stay as the fallback), and a better snap target for targets off the navmesh.
+- The work list above is superseded by the note's: no copy of the map is needed.
+
+Decisions for the designer: build it or not; for every walk or only quest walks; whether Neuro is told when the
+Walker takes another way round.
