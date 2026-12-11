@@ -1,5 +1,7 @@
 #include "GameplayHandler.hpp"
+#include "Actions/ActionRegistry.hpp"
 #include "Actions/ActionWindow.hpp"
+#include "Actions/Gameplay/ConfirmQuestChangeAction.hpp"
 #include "Actions/Gameplay/DoCurrentQuestAction.hpp"
 #include "Actions/Gameplay/ExploreAction.hpp"
 #include "Actions/Gameplay/QueryNearbyAction.hpp"
@@ -17,6 +19,7 @@
 #include "Context/Location.hpp"
 #include "Context/NearbyListing.hpp"
 #include "Context/ObjectPriority.hpp"
+#include "Context/QuestFollowLogic.hpp"
 #include "Context/QuestListing.hpp"
 #include "Context/SeePush.hpp"
 #include "GameData.h"
@@ -104,6 +107,10 @@ std::vector<ObjectEntry> g_objects;
 std::optional<QuestSelection> g_currentQuestRoute;
 // What select_quest last chose: do_current_quest follows this objective, not merely the first one of the quest.
 std::optional<QuestSelection> g_selectedObjective;
+std::optional<QuestSelection> g_pendingConfirmSelection;
+std::unique_ptr<Actions::ActionWindow> g_confirmWindow;
+Quests::CourseChangeController g_courseChange;
+Quests::QuestOverviewTracker g_questOverviews;
 uint32_t g_completedQuestStep = 0;
 float g_questResolveTime = 0.0f;
 std::vector<uint32_t> g_recentExploration;
@@ -570,6 +577,150 @@ void ClearCurrentQuestRoute() {
   g_questResolveTime = 0.0f;
 }
 
+bool IsQuestActiveInLog(uint32_t questFormId) {
+  auto *player = PlayerCharacter::GetSingleton();
+  auto *quest = LookupQuest(questFormId);
+  if (!player || !quest || (quest->flags & kQuestFlagFinished))
+    return false;
+  for (auto iter = player->questObjectiveList.Begin(); !iter.End(); ++iter) {
+    auto *objective = iter.Get();
+    if (objective && objective->quest == quest &&
+        (objective->status & kObjectiveDisplayMask) == BGSQuestObjective::eQObjStatus_displayed)
+      return true;
+  }
+  return false;
+}
+
+Quests::QuestOverviewInput ReadQuestOverview(TESQuest *quest) {
+  Quests::QuestOverviewInput overview;
+  if (!quest)
+    return overview;
+  overview.questFormId = quest->GetFormID();
+  overview.questName = QuestName(quest);
+  overview.category = QuestCategory(quest).label;
+
+  auto *player = PlayerCharacter::GetSingleton();
+  if (!player)
+    return overview;
+
+  std::unordered_set<std::string> seenCompleted;
+  std::unordered_set<std::string> seenActive;
+  for (auto iter = player->questObjectiveList.Begin(); !iter.End(); ++iter) {
+    auto *objective = iter.Get();
+    if (!objective || objective->quest != quest)
+      continue;
+    const uint32_t displayStatus = objective->status & kObjectiveDisplayMask;
+    if ((displayStatus & BGSQuestObjective::eQObjStatus_displayed) == 0)
+      continue;
+    const std::string text = ObjectiveText(objective);
+    if ((displayStatus & BGSQuestObjective::eQObjStatus_completed) != 0) {
+      if (seenCompleted.insert(text).second)
+        overview.completedObjectives.push_back(text);
+    } else if (seenActive.insert(text).second) {
+      overview.activeObjectives.push_back(text);
+    }
+  }
+  return overview;
+}
+
+std::string CurrentObjectiveHighlight(uint32_t questFormId) {
+  if (g_currentQuestRoute && g_currentQuestRoute->questFormId == questFormId) {
+    if (auto *objective = FindObjective(g_currentQuestRoute->questFormId, g_currentQuestRoute->objectiveId))
+      return ObjectiveText(objective);
+  }
+  if (g_selectedObjective && g_selectedObjective->questFormId == questFormId) {
+    if (auto *objective = FindObjective(g_selectedObjective->questFormId, g_selectedObjective->objectiveId);
+        objective && (objective->status & kObjectiveDisplayMask) == BGSQuestObjective::eQObjStatus_displayed)
+      return ObjectiveText(objective);
+  }
+  return {};
+}
+
+Quests::CourseChangeController::SwitchInput BuildSwitchInput(uint32_t targetQuestId) {
+  const uint32_t routeQuestId = g_currentQuestRoute ? g_currentQuestRoute->questFormId : 0;
+  const uint32_t followedId = g_courseChange.FollowedQuestFormId();
+  return {.currentRouteQuestId = routeQuestId,
+          .followedQuestStillActive = followedId != 0 && IsQuestActiveInLog(followedId),
+          .targetQuestId = targetQuestId,
+          .gameplayBlocked = g_gameplayBlocked || Menus::PipBoyHandler::IsExecuting(),
+          .forceOutstanding = Actions::ActionWindow::ForceOutstanding()};
+}
+
+bool RevalidateQuestTarget(const QuestSelection &selection, std::string &error) {
+  if (!ValidateQuestAction(error))
+    return false;
+  auto *objective = FindObjective(selection.questFormId, selection.objectiveId);
+  auto *target = LookupReference(selection.targetFormId);
+  auto *quest = LookupQuest(selection.questFormId);
+  if (!quest || (quest->flags & kQuestFlagFinished) || !objective || !target ||
+      !FindObjectiveTarget(objective, selection.targetFormId) ||
+      (objective->status & kObjectiveDisplayMask) != BGSQuestObjective::eQObjStatus_displayed) {
+    error = "That quest target is no longer active. Run query_quests again.";
+    return false;
+  }
+  return true;
+}
+
+void CloseConfirmWindow() {
+  if (g_confirmWindow && g_confirmWindow->End())
+    g_confirmWindow.reset();
+}
+
+void ApplyQuestSelection(const QuestSelection &selection, bool sendContext) {
+  auto *quest = LookupQuest(selection.questFormId);
+  if (!quest)
+    return;
+  auto *player = PlayerCharacter::GetSingleton();
+  const uint32_t previousQuestId = player && player->activeQuest ? player->activeQuest->GetFormID() : 0;
+  const std::string previousQuestName = player && player->activeQuest ? QuestName(player->activeQuest) : std::string{};
+  const bool stoppedRoute =
+      g_currentQuestRoute.has_value() || (Walker::IsActive() && Walker::GetOwner() == Walker::Owner::Quest);
+  if (Walker::IsActive() && Walker::GetOwner() == Walker::Owner::Quest)
+    Walker::Stop();
+  ClearCurrentQuestRoute();
+  g_selectedObjective = selection;
+  ActivateQuest(quest);
+  if (sendContext) {
+    const std::string context =
+        Quests::FormatSelectQuestMessage(previousQuestId, previousQuestName, stoppedRoute, selection.questFormId,
+                                         QuestName(quest), selection.description);
+    NeuroSDK::SendContext(context.c_str(), true);
+  }
+}
+
+void ProcessQuestConfirmation(bool gameplayBlocked) {
+  if (g_confirmWindow && g_confirmWindow->GetState() == Actions::ActionWindow::State::Ended)
+    g_confirmWindow.reset();
+  if (g_confirmWindow && g_confirmWindow->GetState() == Actions::ActionWindow::State::Closing)
+    CloseConfirmWindow();
+
+  if (!g_courseChange.HasPendingConfirmation()) {
+    const uint32_t routeQuestId = g_currentQuestRoute ? g_currentQuestRoute->questFormId : 0;
+    const uint32_t followedId = g_courseChange.FollowedQuestFormId();
+    g_courseChange.ClearStaleFollowedIfInactive(followedId != 0 && IsQuestActiveInLog(followedId), routeQuestId);
+    return;
+  }
+
+  if (Actions::ActionRegistry::Get().HasPendingResult("confirm_quest_change"))
+    return;
+
+  const uint32_t oldId = g_courseChange.PendingOldQuestFormId();
+  const bool oldActive =
+      (g_currentQuestRoute && g_currentQuestRoute->questFormId == oldId) || IsQuestActiveInLog(oldId);
+  std::string ignored;
+  const bool targetValid =
+      g_pendingConfirmSelection.has_value() && RevalidateQuestTarget(*g_pendingConfirmSelection, ignored);
+  const auto tick = g_courseChange.Tick(TimeUtils::FrameSeconds(), oldActive, targetValid,
+                                        gameplayBlocked || Menus::PipBoyHandler::IsExecuting());
+  if (tick.outcome != Quests::CourseChangeController::TickOutcome::None) {
+    g_pendingConfirmSelection.reset();
+    CloseConfirmWindow();
+    _MESSAGE("Quest change confirmation ended (outcome=%d)", static_cast<int>(tick.outcome));
+    if (!tick.contextMessage.empty())
+      NeuroSDK::SendContext(tick.contextMessage.c_str(), true);
+  }
+}
+
 void ProcessWalkerEvents() {
   for (auto &event : Walker::TakeEvents()) {
     // CombatHandler closes in on its target constantly; only a failed approach is worth telling Neuro about. The
@@ -736,6 +887,7 @@ void Process(bool gameplayBlocked) {
     g_worldActions.Unregister();
     g_questActions.Unregister();
     g_moveActions.Unregister();
+    CloseConfirmWindow();
     return;
   }
   BuildActions();
@@ -744,6 +896,7 @@ void Process(bool gameplayBlocked) {
   g_worldActions.Sync(!gameplayBlocked);
   g_questActions.Register();
   g_moveActions.Register();
+  ProcessQuestConfirmation(gameplayBlocked);
   ProcessWalkerEvents();
   if (gameplayBlocked)
     return;
@@ -789,6 +942,13 @@ void Reset() {
   g_worldActions.Unregister();
   g_questActions.Unregister();
   g_moveActions.Unregister();
+  if (g_confirmWindow) {
+    g_confirmWindow->Release();
+    g_confirmWindow.reset();
+  }
+  g_courseChange.Reset();
+  g_questOverviews.Reset();
+  g_pendingConfirmSelection.reset();
   g_gameplayBlocked = true;
   g_quests.clear();
   g_objects.clear();
@@ -963,15 +1123,13 @@ bool ValidateQuestSelection(int id, QuestSelection &selection, std::string &erro
 }
 
 bool RevalidateQuestSelection(const QuestSelection &selection, std::string &error) {
-  if (!ValidateQuestAction(error))
+  if (!RevalidateQuestTarget(selection, error))
     return false;
-  auto *objective = FindObjective(selection.questFormId, selection.objectiveId);
-  auto *target = LookupReference(selection.targetFormId);
-  auto *quest = LookupQuest(selection.questFormId);
-  if (!quest || (quest->flags & kQuestFlagFinished) || !objective || !target ||
-      !FindObjectiveTarget(objective, selection.targetFormId) ||
-      (objective->status & kObjectiveDisplayMask) != BGSQuestObjective::eQObjStatus_displayed) {
-    error = "That quest target is no longer active. Run query_quests again.";
+  const auto decision = g_courseChange.EvaluateSwitch(BuildSwitchInput(selection.questFormId));
+  if (decision == Quests::CourseChangeController::SwitchDecision::RejectPendingConfirmation ||
+      decision == Quests::CourseChangeController::SwitchDecision::RejectForceBusy ||
+      decision == Quests::CourseChangeController::SwitchDecision::RejectMenuOpen) {
+    error = Quests::CourseChangeController::RejectionMessage(decision);
     return false;
   }
   return true;
@@ -981,13 +1139,100 @@ void SelectQuest(const QuestSelection &selection) {
   auto *quest = LookupQuest(selection.questFormId);
   if (!quest)
     return;
-  if (Walker::IsActive() && Walker::GetOwner() == Walker::Owner::Quest)
-    Walker::Stop();
-  ClearCurrentQuestRoute();
-  g_selectedObjective = selection;
-  ActivateQuest(quest);
-  const std::string context = "## Selected quest\n" + selection.description;
-  NeuroSDK::SendContext(context.c_str(), true);
+
+  const auto switchInput = BuildSwitchInput(selection.questFormId);
+  const auto decision = g_courseChange.EvaluateSwitch(switchInput);
+  if (decision == Quests::CourseChangeController::SwitchDecision::Immediate) {
+    g_courseChange.ClearStaleFollowedIfInactive(switchInput.followedQuestStillActive, switchInput.currentRouteQuestId);
+    ApplyQuestSelection(selection, true);
+    return;
+  }
+  if (decision != Quests::CourseChangeController::SwitchDecision::NeedConfirmation) {
+    const std::string reason = Quests::CourseChangeController::RejectionMessage(decision);
+    if (!reason.empty())
+      NeuroSDK::SendContext(("## Quest change\n" + reason).c_str(), false);
+    return;
+  }
+
+  const uint32_t oldQuestId =
+      g_currentQuestRoute ? g_currentQuestRoute->questFormId : g_courseChange.FollowedQuestFormId();
+  auto *oldQuest = LookupQuest(oldQuestId);
+  if (!oldQuest) {
+    g_courseChange.ClearStaleFollowedIfInactive(false, 0);
+    ApplyQuestSelection(selection, true);
+    return;
+  }
+
+  const bool oldRouteRunning = g_currentQuestRoute && g_currentQuestRoute->questFormId == oldQuestId;
+  Quests::CourseChangeController::ConfirmationRequest request;
+  request.oldQuestFormId = oldQuestId;
+  request.oldOverview = ReadQuestOverview(oldQuest);
+  request.oldObjective = CurrentObjectiveHighlight(oldQuestId);
+  request.oldRouteRunning = oldRouteRunning;
+  request.newQuestFormId = selection.questFormId;
+  request.newOverview = ReadQuestOverview(quest);
+  request.newObjective = ObjectiveText(FindObjective(selection.questFormId, selection.objectiveId));
+  request.newDescription = selection.description;
+
+  const auto prompt = g_courseChange.BeginConfirmation(request);
+  g_pendingConfirmSelection = selection;
+
+  g_confirmWindow = std::make_unique<Actions::ActionWindow>();
+  g_confirmWindow->Add(std::make_unique<Actions::Gameplay::ConfirmQuestChangeAction>(prompt.generation))
+      .SetForce(prompt.query, prompt.state, NeuroSDK::ActionPriority::Medium, /*ephemeralContext=*/false);
+  if (!g_confirmWindow->Register()) {
+    _WARNING("Failed to register confirm_quest_change window (old=%08X new=%08X)", oldQuestId, selection.questFormId);
+    g_courseChange.AbortPendingConfirmation();
+    g_pendingConfirmSelection.reset();
+    if (g_confirmWindow->GetState() != Actions::ActionWindow::State::Closing)
+      g_confirmWindow.reset();
+    NeuroSDK::SendContext("## Quest change\nCould not ask for confirmation right now. Keeping your current quest.",
+                          false);
+    return;
+  }
+
+  // Both quests' Pip-Boy overviews were shown in the persistent confirmation state (todo 52 coordination).
+  g_questOverviews.MarkShown(oldQuestId);
+  g_questOverviews.MarkShown(selection.questFormId);
+  _MESSAGE("Opened confirm_quest_change window (old=%08X new=%08X)", oldQuestId, selection.questFormId);
+}
+
+bool ValidateQuestChangeConfirmation(uint64_t generation, bool confirm, QuestChangeConfirmation &decision,
+                                     std::string &error) {
+  if (!ValidateQuestAction(error))
+    return false;
+  if (!g_courseChange.ValidatePending(generation, error) || !g_pendingConfirmSelection) {
+    if (error.empty())
+      error = "There is no active quest-change confirmation to answer.";
+    return false;
+  }
+  if (confirm && !RevalidateQuestTarget(*g_pendingConfirmSelection, error))
+    return false;
+  decision = {.generation = generation, .confirm = confirm};
+  return true;
+}
+
+bool RevalidateQuestChangeConfirmation(const QuestChangeConfirmation &decision, std::string &error) {
+  QuestChangeConfirmation verified;
+  return ValidateQuestChangeConfirmation(decision.generation, decision.confirm, verified, error);
+}
+
+void ExecuteQuestChangeConfirmation(const QuestChangeConfirmation &decision) {
+  const uint32_t oldQuestId = g_courseChange.PendingOldQuestFormId();
+  const bool oldRouteRunning = g_currentQuestRoute && g_currentQuestRoute->questFormId == oldQuestId;
+  const std::optional<QuestSelection> target = g_pendingConfirmSelection;
+  const auto result = g_courseChange.Resolve(decision.generation, decision.confirm, oldRouteRunning);
+  g_pendingConfirmSelection.reset();
+  if (!result.valid)
+    return;
+  if (result.accepted && target) {
+    ApplyQuestSelection(*target, false);
+    _MESSAGE("Confirmed quest change to %08X (%s)", target->questFormId, target->description.c_str());
+  } else {
+    _MESSAGE("Declined quest change; keeping %08X", oldQuestId);
+  }
+  if (!result.contextMessage.empty())
+    NeuroSDK::SendContext(result.contextMessage.c_str(), true);
 }
 
 bool PrepareCurrentQuest(QuestSelection &selection, std::string &error) {
@@ -1047,7 +1292,7 @@ bool RevalidateCurrentQuest(const QuestSelection &selection, std::string &error)
     error = "The currently selected quest changed before execution.";
     return false;
   }
-  if (!RevalidateQuestSelection(selection, error)) {
+  if (!RevalidateQuestTarget(selection, error)) {
     error = "The current quest objective is no longer active.";
     return false;
   }
@@ -1083,6 +1328,15 @@ void DoCurrentQuest(const QuestSelection &selection) {
       !Walker::Start(target->GetFormID(), intent, Walker::Owner::Quest, StepDescription(target, selection))) {
     NeuroSDK::SendContext(("Could not begin following " + selection.description + ".").c_str(), false);
     ClearCurrentQuestRoute();
+    return;
+  }
+
+  auto *quest = LookupQuest(selection.questFormId);
+  g_courseChange.OnFollowStarted(selection.questFormId, QuestName(quest));
+  if (quest && !g_questOverviews.HasShown(selection.questFormId)) {
+    const std::string overview = Quests::FormatQuestOverview(ReadQuestOverview(quest));
+    if (NeuroSDK::SendContext(overview.c_str(), true))
+      g_questOverviews.MarkShown(selection.questFormId);
   }
 }
 

@@ -13,6 +13,11 @@ struct QuestSelection {
   std::string description;
 };
 
+struct QuestChangeConfirmation {
+  uint64_t generation = 0;
+  bool confirm = false;
+};
+
 struct ObjectSelection {
   uint32_t referenceFormId = 0;
   uint32_t cellFormId = 0;
@@ -36,6 +41,10 @@ void QueryQuests();
 bool ValidateQuestSelection(int id, QuestSelection &selection, std::string &error);
 bool RevalidateQuestSelection(const QuestSelection &selection, std::string &error);
 void SelectQuest(const QuestSelection &selection);
+bool ValidateQuestChangeConfirmation(uint64_t generation, bool confirm, QuestChangeConfirmation &decision,
+                                     std::string &error);
+bool RevalidateQuestChangeConfirmation(const QuestChangeConfirmation &decision, std::string &error);
+void ExecuteQuestChangeConfirmation(const QuestChangeConfirmation &decision);
 bool PrepareCurrentQuest(QuestSelection &selection, std::string &error);
 bool RevalidateCurrentQuest(const QuestSelection &selection, std::string &error);
 void DoCurrentQuest(const QuestSelection &selection);

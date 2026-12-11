@@ -17,7 +17,8 @@ Definition BuildDefinition() {
   schema.Property(kId, std::move(id), true);
   return {.name = "select_quest",
           .description = "Select a quest and report its current objective using an id returned by query_quests. This "
-                         "does not start travel.",
+                         "does not start travel. Switching to a different quest while another quest is being followed "
+                         "asks for confirmation first.",
           .schema = std::move(schema)};
 }
 

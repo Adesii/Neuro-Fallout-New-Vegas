@@ -38,8 +38,6 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 45 | [Custom navigation grid from raycasts, with A*](45-custom-navigation-grid.md) (first stage built and on by default; first run found no way through the Primm wrecks, correctly: on-demand ray grid with A*, `NWalkerGrid` to try it; saving, sampling ahead and long routes not built) | Walker / pathing |
 | 47 | [Aim down sights automatically past 10 meters](47-auto-aim-down-sights.md) | Combat |
 | 49 | [Fix JSON string escaping upstream in libneurosdk](49-libneurosdk-json-escaping.md) (later; worked around in the plugin) | SDK / transport |
-| 51 | [Ask for confirmation before changing the followed quest](51-confirm-quest-course-change.md) (idea from Skyrim) | Gameplay actions |
-| 52 | [Send a quest's description the first time she follows it](52-quest-description-on-first-follow.md) (idea from Skyrim) | Context |
 | 53 | [Custom (plugin-defined) quests](53-custom-quests.md) | Quests |
 
 ## To verify (implemented, waiting for an in-game test)
@@ -59,6 +57,8 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 43 | [In-game Walker debug mode: show the computed path](to_verify/43-walker-debug-path-overlay.md) (`NWalkerDebug` console command, D3D9 overlay) | Walker / tooling |
 | 48 | [Check the path ahead with raycasts and detour around blockers](to_verify/48-raycast-path-detours.md) (on by default since 2026-11-12, `NWalkerDetour 0` switches it off; side-step did not help at the Primm car; rerouting reacts but twice left a way through the wrecks; now a loop that asks the pathfinder until its route is ray-clear, then hops to another loaded cell for quest walks, 2026-11-12; hops not yet run) | Walker / pathing |
 | 50 | [Anything Neuro starts herself interrupts the do_current_quest route](to_verify/50-quest-route-interrupt-by-move-interact.md) (move, interact, explore, attack, VATS; menus and queries do not) | Walker / Gameplay actions |
+| 51 | [Ask for confirmation before changing the followed quest](to_verify/51-confirm-quest-course-change.md) (Skyrim-style forced `confirm_quest_change` `ActionWindow` naming both quests and their Pip-Boy overviews, 45 s timeout as No) | Gameplay actions |
+| 52 | [Send a quest's description the first time she follows it](to_verify/52-quest-description-on-first-follow.md) (one-time silent Pip-Boy quest overview on first `do_current_quest`, coordinated with todo 51; ESM check confirmed `CNAM` is dev notes) | Context |
 | 54 | [Plan long routes over the game's map of navmeshes](to_verify/54-long-range-navmesh-map.md) (stages 1-5 built: engine chain log, engine-free `NavChain`, engine `NavMeshMap` + `NWalkerMap`, leg-by-leg chain following on every walk with `NWalkerDetour 5` switch, and target-cell snap fallback) | Walker / pathing |
 | 55 | [attack can walk toward a target that is not in view](to_verify/55-attack-approach-for-line-of-sight.md) (`approach` parameter, off unless asked for) | Combat |
 | 56 | [Shoot actors in the chest, not at a guessed height](to_verify/56-aim-at-the-chest.md) (the torso node from the game's body part data; the 70 / 35 heights are gone) | Aim / Combat |
