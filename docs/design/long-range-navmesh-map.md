@@ -1,6 +1,6 @@
 # Long routes over the game's map of navmeshes (todo 54)
 
-Research only, 2026-11-13. Nothing was built and nothing was run in the game.
+Research 2026-11-13; stages 1 to 5 implemented 2026-12-11 (not yet run in the game).
 
 ## Result in short
 
@@ -412,3 +412,40 @@ References read: JohnnyGuitarNVSE 5361798 `NavMeshInfoMap.hpp/.cpp`, `NavMeshInf
   has several navmeshes (in the file 987 of the 2372 such locations do not lie in their own box alone).
 - The numbers proposed here: 6000 expanded nodes, 16 blocked crossings, 4 plans a walk.
 - DLC worldspaces, interiors with several navmeshes, and mods that add or cut navmeshes.
+
+## Implementation (2026-12-11, stages 1 to 5)
+
+Designer decisions: build all five stages; enable navmesh-map chain planning for every walk (including combat
+approaches); keep chain replanning silent to Neuro (log only, like hops).
+
+- **Stage 1** (`src/itr/PathingShared.h`, `src/itr/PathingCommands.h`/`.cpp`, `src/Movement/RouteDebug.hpp`/`.cpp`,
+  `src/WalkerHandler.cpp`, `tests/RouteDebugTests.cpp`): added `VirtualPathingNodeLayout` (size `0x30`) and
+  `NavMeshInfoLayout` (size `0x5C`, `static_assert` on every field offset), populated `PathResult::chain`,
+  `firstLoaded`, `lastLoaded`, `solved`, `incomplete` and `nodeNavmesh` before early returns in `BuildPath`, and logged
+  `Walker engine chain: ...` and `Walker path search: ...` when route logging is on (`NWalkerDebug 1 1`).
+- **Stage 2** (`src/Movement/NavChain.hpp`/`.cpp`, `tests/NavChainTests.cpp`, `tests/CMakeLists.txt`): engine-free
+  `NavChain::Graph`, A* `Search` (3x normal / 1x preferred / 0.1x heuristic, 6000 expansion cap), `BlockedLinks`
+  (16 unordered pairs, oldest dropped), `BlockedCrossing`, `FirstBlockedCrossing`, `BlockedRouteNode`, `Follower`
+  (4 plans per walk), and `FormatChain`.
+- **Stage 3** (`src/utils/NavMeshMap.hpp`/`.cpp`, `src/Debug/WalkerProbe.hpp`/`.cpp`): `NavMeshMap::NavmeshAt`
+  (`0x6DCEE0` / `0x6DD6F0`), `EngineGraph` (`TES::GetNavMeshInfoMap` `0x45AF00`, `GetNavMeshInfo` `0x693D70`),
+  `CrossingPoint` (border triangles via `NavMesh::kEdgeInfos`, excluding edge type 1 ledge-up), `NearestInfoLocation`
+  (`0x6D6F40` / `0x6D6F60`), `DescribeNeighbours`, and the `NWalkerMap` console command (registered after
+  `NWalkerGrid`).
+- **Stage 4** (`src/WalkerHandler.cpp`, `src/Debug/WalkerProbe.hpp`/`.cpp`, `src/utils/WorldUtils.hpp`/`.cpp`):
+  space-scoped `g_blockedLinks` (cleared on space change / load), chain planning after reroute exhaustion on every walk
+  (falling back to hops for quest walks, then `Blocked`), leg-by-leg steering via `CrossingPoint(current, next, aim)`
+  where `aim` looks ahead toward `following` (preserving the two-navmesh engine chain `current > next` from question 6),
+  proactive chain start when a later walk's engine chain crosses a link already known blocked in the same space,
+  replanning on failed/blocked legs or when off-chain, route-length progress tracking during chain walks, preservation
+  across exterior cell crossings, and `NWalkerDetour 5` ("everything but the map").
+- **Stage 5** (`src/WalkerHandler.cpp`, `src/utils/WorldUtils.hpp`/`.cpp`): added `WorldUtils::LoadedCellAt` and
+  updated `ResolveNavigationPoint`'s off-navmesh snap fallback to try the destination's loaded cell first, then the
+  loaded neighbour cells around it sorted by distance, then `NavMeshMap::NearestInfoLocation` over the 3x3 cells around
+  the destination, and only then the player's own cell.
+
+Checks run on the implementation:
+- `bash tools/test.sh`: 414 tests run, 0 failed (includes `RouteDebugTests` chain formatting and 12 `NavChainTests`).
+- `just debug` (32-bit Windows MSVC 19.52 over Wine): built and deployed `neuro-fnv.dll` cleanly at every stage,
+  verifying all `static_assert` layout checks on x86.
+- Not run in the game: everything in "Unverified" above remains unverified until playtested.

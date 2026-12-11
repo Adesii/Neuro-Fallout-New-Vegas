@@ -45,8 +45,9 @@ Console (both new, registered after `NWalkerDebug`, so they take the next two op
 
 - `NWalkerDetour 0` switches the path check off, `NWalkerDetour 1` back on in its normal form, `NWalkerDetour` alone
   toggles. For debugging: `2` side-steps to one waypoint instead of using the grid, `3` hands every blocked spot to
-  the pathfinder at once, `4` is `2` without the navmesh requirement. Optional second number: the collision layer the
-  rays are cast as (default 37, line of sight). The setting lasts until the game is closed.
+  the pathfinder at once, `4` is `2` without the navmesh requirement, `5` is everything except navmesh-map chain
+  planning (todo 54, for comparison with hops alone). Optional second number: the collision layer the rays are cast as
+  (default 37, line of sight). The setting lasts until the game is closed.
 - `NWalkerProbe [rays] [layer]` measures from where the player stands, looking where the player looks, and writes to
   `neuro-fnv.log`: the character controller's shape, what a knee, chest and floor ray hit when cast as six different
   layers, what a burst of rays costs (60, 400 and 3500 units long, floor rays, and with the reference lookup), and what
@@ -211,7 +212,9 @@ At the Primm wrecks the expectation is: hop one west down the slope, from there 
 pathfinder (still avoiding the wrecks) routes through it. That is a guess from the routes in the log.
 
 Known weakness: a hop is a guess. When a target really is cut off she walks up to three legs that lead nowhere before
-failing. Neuro is not told that a hop started; she only gets the usual progress reminders. The proper fix is todo 54.
+failing. Neuro is not told that a hop started; she only gets the usual progress reminders. Navmesh-map chain planning
+(todo 54, `long-range-navmesh-map.md`) now runs first on every walk before falling back to hops; `NWalkerDetour 5`
+switches the map off to compare with hops alone.
 
 ## Measured in game (2026-11-10)
 

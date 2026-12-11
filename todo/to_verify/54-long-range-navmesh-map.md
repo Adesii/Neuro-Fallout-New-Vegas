@@ -1,7 +1,6 @@
-# 54 - Plan long routes over the game's map of navmeshes (research)
+# 54 - Plan long routes over the game's map of navmeshes
 
-Status: open (research done 2026-11-13, see `docs/design/long-range-navmesh-map.md`; waiting for the designer's
-decision; nothing built)
+Status: to verify (stages 1 to 5 implemented 2026-12-11; not yet run in the game)
 Area: Walker / pathing (`src/itr/` pathing, `src/WalkerHandler.cpp`)
 Source: designer, 2026-11-12, from the Primm wrecks (todo 48, third run)
 Related: `to_verify/48-raycast-path-detours.md` (the reroute loop and the hops this would replace or back up),
@@ -83,5 +82,64 @@ declarations and the navmesh records of `FalloutNV.esm`. Nothing was built or ru
   leg where the hops start now (hops stay as the fallback), and a better snap target for targets off the navmesh.
 - The work list above is superseded by the note's: no copy of the map is needed.
 
-Decisions for the designer: build it or not; for every walk or only quest walks; whether Neuro is told when the
-Walker takes another way round.
+Decisions (designer, 2026-12-11): build all five stages; apply to every walk including combat approaches; keep
+replanning silent to Neuro (log only, same as hops).
+
+## Result (2026-12-11)
+
+Implemented all five stages of `docs/design/long-range-navmesh-map.md`:
+
+- **Stage 1**: `VirtualPathingNodeLayout` (size `0x30`) and `NavMeshInfoLayout` (size `0x5C`, field offsets
+  `static_assert`ed) in `src/itr/PathingShared.h`; `Pathing::BuildPath` populates `chain`, `firstLoaded`, `lastLoaded`,
+  `solved`, `incomplete` and `nodeNavmesh` before early returns; `RouteDebug::DescribeChain` formats the chain;
+  `WalkerHandler` logs `Walker engine chain: ...` and `Walker path search: ...` when `NWalkerDebug 1 1` is on.
+- **Stage 2**: Engine-free `src/Movement/NavChain.hpp`/`.cpp` (`Graph`, A* `Search` with engine weights 3x / 1x / 0.1x
+  and 6000 expansion cap, `BlockedLinks` capped at 16 unordered pairs, `BlockedCrossing`, `FirstBlockedCrossing`,
+  `BlockedRouteNode`, `Follower` with 4-plan budget, `FormatChain`) and host unit tests in `tests/NavChainTests.cpp`.
+- **Stage 3**: Engine adapter `src/utils/NavMeshMap.hpp`/`.cpp` (`NavmeshAt`, `EngineGraph`, `CrossingPoint` over
+  loaded border triangles skipping ledge-up edge type 1, `NearestInfoLocation`, `DescribeNeighbours`) and `NWalkerMap`
+  console aid in `src/Debug/WalkerProbe.cpp`.
+- **Stage 4**: `WalkerHandler.cpp` records blocked crossings per interior/worldspace (`g_blockedLinks`), plans and
+  follows alternate chains leg by leg on every walk (including combat approaches) after rerouting finds no other way
+  (keeping hops as fallback for quest walks), proactively starts on the alternate chain when a later walk's engine
+  chain uses a crossing already known blocked in the same space, replans on failed/blocked legs or when off-chain,
+  tracks progress by route length during chain walks, preserves chain state across exterior cell crossings, and adds
+  `NWalkerDetour 5` ("everything but the map").
+- **Stage 5**: `WorldUtils::LoadedCellAt` plus improved off-navmesh snap fallback in `ResolveNavigationPoint`: target's
+  loaded cell first, then loaded neighbour cells around it sorted by distance, then `NavMeshMap::NearestInfoLocation`
+  over the 3x3 cells around the target (`0x6D6F60`), and only then the player's own cell.
+
+### Checks run
+- `bash tools/test.sh`: 414 tests run, 0 failed (`RouteDebugTests` + 12 new `NavChainTests`).
+- `just debug` (32-bit Windows MSVC 19.52 over Wine): clean build and deploy at every stage.
+
+### Unverified in game
+- Live `NavMeshInfoMap` layout and contents with DLC/mods loaded, `Solve` behaviour for unloaded destinations,
+  `CrossingPoint` border-triangle traversal (including ledge-up filtering), whether the west-of-highway route around
+  the Primm wrecks is walkable in game, tuning numbers (6000 expansions, 16 blocked links, 4 plans/walk), and
+  interiors with multiple navmeshes.
+
+### Manual in-game checklist
+1. **Stage 1 (chain logging)**: Enable `NWalkerDebug 1 1`.
+   - Start a quest walk several cells away; confirm `Walker engine chain:` logs a chain longer than `loaded I..J`.
+   - At the Primm wrecks, confirm `Walker engine chain:` shows `00177B22 > 00177B31 > 00177B2D`.
+   - Walk toward a door two cells away; note whether `Solve returned false` or `an incomplete path` logs.
+2. **Stage 3 (`NWalkerMap`)**: Stand on the highway north of the Primm wrecks and run `NWalkerMap`.
+   - Confirm it logs navmesh `00177B22`, five neighbours, and `00177B31` with `1 border triangle(s)`, plus the map chain
+     if a walk is active.
+3. **Stage 4 (chain following)**:
+   - Run the quest walk from the Primm wrecks to Mojave Express. Expected: grid, reroute `no other way`, then
+     `Walker map: the crossing from 00177B22 to 00177B31 is blocked; another way over 7 navmeshes: ...`, she walks west
+     and round with no `Walker hop` line and reaches the door.
+   - Start the same walk a second time without reloading: confirm she starts on the alternate chain at once.
+   - Reload the save and start the walk again: confirm `g_blockedLinks` was cleared (she does not start on the chain
+     until rediscovering the wrecks).
+   - Test a truly cut-off target: confirm she fails as `Blocked` after at most 4 plans.
+   - Run `NWalkerDetour 5` and repeat from a fresh load: confirm map planning is skipped and hops take over.
+   - Test a non-quest move/interact or combat approach past a blocked crossing: confirm map planning triggers there too,
+     silently (no extra Neuro context message).
+4. **Stage 5 (off-navmesh snap)**:
+   - Start a walk to a door or container two cells away that previously logged `heading for the closest navmesh point`
+     and stopped at the player's cell edge; confirm it now builds one continuous route to the navmesh point beside the
+     target.
+   - Test a target on an unreachable island navmesh; confirm it still falls back to the player's cell without looping.
