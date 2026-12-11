@@ -46,12 +46,11 @@ Switching quests while one is being followed asks first, naming both; No leaves 
 3. No route running (and no previously followed active quest): `select_quest` switches immediately with no question.
 4. Interrupt quest A's walk with `move_to_object` or `stop_move` while A is still active, then `select_quest` quest B: confirmation still triggers (Skyrim-style).
 5. Complete or fail quest A, or select another objective on quest A: switches immediately with no confirmation.
-6. Ignore the question for 45 seconds: it times out as No, unregisters cleanly, and A keeps walking.
-7. Open a menu/dialogue/popup while confirmation is pending: confirmation cancels as No, releases the force guard, and the menu's own force opens cleanly.
-8. Load a save or disconnect while confirmation is pending: state resets cleanly with no stale force held.
+6. Open a menu/dialogue/popup while confirmation is pending: confirmation cancels as No, releases the force guard, and the menu's own force opens cleanly.
+7. Load a save or disconnect while confirmation is pending: state resets cleanly with no stale force held.
 
 ## Decisions (designer, 2026-12-11)
-- Mechanism: forced `ActionWindow` (Yes/No) blocking the switch until confirmed, respecting the process-wide force guard and timing out as No.
+- Mechanism: forced `ActionWindow` (Yes/No) blocking the switch until confirmed, respecting the process-wide force guard. No client-side force timeout (the Neuro API has no cancel-force command, and official Unity/Godot `ActionWindow`s disable end-timeouts once `Forced`, matching every other forced window in `neuro-FNV`); only live game-state changes (menu opening, old quest finishing, target vanishing, load/disconnect) cancel it as No.
 - Trigger: Skyrim-style — ask whenever a quest route is running OR a previously followed quest is still active (unfinished with displayed objectives), and `select_quest` targets a different quest.
 - `move_to_object`/`interact_with` remain immediate interrupts (todo 50), no confirmation.
 
@@ -61,13 +60,13 @@ Design note: `docs/design/quest-course-change.md`.
 Built:
 - Engine-free policy and formatting in `src/Context/QuestFollowLogic.{hpp,cpp}` (`Quests::CourseChangeController`, `Quests::ParseConfirmationChoice`, `Quests::FormatSelectQuestMessage`), host-tested in `tests/QuestFollowLogicTests.cpp`.
 - Concrete action `confirm_quest_change` (`src/Actions/Gameplay/ConfirmQuestChangeAction.{hpp,cpp}`): required `choice` string enum `["yes", "no"]`, strict local validation and live revalidation, wired through `Actions::ActionWindow` so `ActionRegistry::Dispatch` closes/unregisters the window before sending `action/result` and executing.
-- `GameplayHandler` (`src/GameplayHandler.{hpp,cpp}`): tracks the followed quest via `OnFollowStarted` on `do_current_quest`, opens a forced `confirm_quest_change` window (`priority = Medium`, `ephemeralContext = false`) containing Pip-Boy overviews for both the old and proposed quests, marks both quests' overviews shown in `QuestOverviewTracker` (todo 52 coordination), keeps the current quest walking while waiting, rejects switching away when a confirmation/force/menu is active, times out after 45 s as No, yields immediately if a menu opens, and resets on load/disconnect.
+- `GameplayHandler` (`src/GameplayHandler.{hpp,cpp}`): tracks the followed quest via `OnFollowStarted` on `do_current_quest`, opens a forced `confirm_quest_change` window (`priority = Medium`, `ephemeralContext = false`) containing Pip-Boy overviews for both the old and proposed quests, marks both quests' overviews shown in `QuestOverviewTracker` (todo 52 coordination), keeps the current quest walking while waiting, rejects switching away when a confirmation/force/menu is active, yields immediately if a menu opens or the old quest/proposed target becomes invalid, and resets on load/disconnect.
 - Updated `select_quest` description in `src/Actions/Gameplay/SelectQuestAction.cpp`.
 
 Checks run:
 - `clang-format -i` on all changed C++ files.
-- `bash tools/test.sh`: 445 tests pass (including `tests/QuestFollowLogicTests.cpp` covering policy decisions, Yes/No/timeout/menu/stale-target transitions, and `ActionWindow` + `ActionRegistry` dispatch order against `FakeNeuro`).
+- `bash tools/test.sh`: 445 tests pass (including `tests/QuestFollowLogicTests.cpp` covering policy decisions, Yes/No/menu/stale-target transitions, and `ActionWindow` + `ActionRegistry` dispatch order against `FakeNeuro`).
 - `just debug`: 32-bit Windows MSVC Debug build (`neuro-fnv.dll`) succeeded.
 
 Unverified in game:
-- All live runtime behavior in FNV, including 45 s timeout tuning, `Medium` force priority feel, Quest A continuing to walk cleanly during the prompt and after No, and force handoff if a popup/dialogue opens on the exact same frame.
+- All live runtime behavior in FNV, including `Medium` force priority feel, Quest A continuing to walk cleanly during the prompt and after No, and force handoff if a popup/dialogue opens on the exact same frame.

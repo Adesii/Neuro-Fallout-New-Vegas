@@ -11,8 +11,6 @@
 // Host-tested in tests/QuestFollowLogicTests.cpp.
 namespace Quests {
 
-inline constexpr float kCourseChangeConfirmTimeout = 45.0f;
-
 // Pip-Boy quest overview: FNV has no player-facing journal prose (CNAM holds internal dev notes and is never shown in
 // the Pip-Boy). A human player sees the quest title plus its completed and currently active displayed objectives.
 struct QuestOverviewInput {
@@ -91,7 +89,6 @@ public:
 
   enum class TickOutcome {
     None,
-    TimedOut,
     CancelledByMenu,
     CancelledOldQuestFinished,
     CancelledTargetInvalid,
@@ -125,7 +122,9 @@ public:
   Prompt BeginConfirmation(const ConfirmationRequest &request);
   void AbortPendingConfirmation();
 
-  TickResult Tick(float dt, bool oldQuestStillActive, bool newTargetStillValid, bool gameplayBlocked);
+  // Checks whether live game state invalidated the pending confirmation (menu opened, old quest finished, or proposed
+  // target vanished). Forced ActionWindows do not time out waiting for Neuro; only game-state changes cancel them.
+  TickResult EvaluatePendingState(bool oldQuestStillActive, bool newTargetStillValid, bool gameplayBlocked);
 
   bool ValidatePending(uint64_t generation, std::string &error) const;
   DecisionResult Resolve(uint64_t generation, bool confirm, bool oldRouteRunning);
@@ -138,7 +137,6 @@ private:
     uint32_t newQuestFormId = 0;
     std::string newQuestName;
     std::string newDescription;
-    float elapsedSeconds = 0.0f;
   };
 
   uint32_t m_followedQuestFormId = 0;

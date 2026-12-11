@@ -222,20 +222,16 @@ TEST("course change: No keeps followed quest, Yes switches and clears followed q
   CHECK(controller.EvaluateSwitch({0, false, kQuestC, false, false}) == Decision::Immediate);
 }
 
-TEST("course change: timeout, menu open, old quest finishing, and target vanishing cancel cleanly") {
+TEST("course change: menu open, old quest finishing, and target vanishing cancel cleanly; valid state stays open") {
   using Outcome = CourseChangeController::TickOutcome;
 
-  // Timeout acts as No and keeps followedQuestFormId.
+  // Steady valid state does not time out or cancel on its own (forced ActionWindows wait for Neuro or game state).
   {
     CourseChangeController controller;
     controller.OnFollowStarted(kQuestA, "They Went That-a-Way");
     controller.BeginConfirmation(MakeRequest(true));
-    CHECK(controller.Tick(20.0f, true, true, false).outcome == Outcome::None);
+    CHECK(controller.EvaluatePendingState(true, true, false).outcome == Outcome::None);
     CHECK(controller.HasPendingConfirmation());
-    const auto expired = controller.Tick(kCourseChangeConfirmTimeout, true, true, false);
-    CHECK(expired.outcome == Outcome::TimedOut);
-    CHECK(expired.contextMessage.find("Keeping They Went That-a-Way") != std::string::npos);
-    CHECK(!controller.HasPendingConfirmation());
     CHECK_EQ(controller.FollowedQuestFormId(), kQuestA);
   }
 
@@ -244,7 +240,7 @@ TEST("course change: timeout, menu open, old quest finishing, and target vanishi
     CourseChangeController controller;
     controller.OnFollowStarted(kQuestA, "They Went That-a-Way");
     controller.BeginConfirmation(MakeRequest(true));
-    const auto menuCancel = controller.Tick(0.1f, true, true, true);
+    const auto menuCancel = controller.EvaluatePendingState(true, true, true);
     CHECK(menuCancel.outcome == Outcome::CancelledByMenu);
     CHECK(!controller.HasPendingConfirmation());
     CHECK_EQ(controller.FollowedQuestFormId(), kQuestA);
@@ -255,7 +251,7 @@ TEST("course change: timeout, menu open, old quest finishing, and target vanishi
     CourseChangeController controller;
     controller.OnFollowStarted(kQuestA, "They Went That-a-Way");
     controller.BeginConfirmation(MakeRequest(false));
-    const auto finished = controller.Tick(0.1f, false, true, false);
+    const auto finished = controller.EvaluatePendingState(false, true, false);
     CHECK(finished.outcome == Outcome::CancelledOldQuestFinished);
     CHECK(!controller.HasPendingConfirmation());
     CHECK_EQ(controller.FollowedQuestFormId(), 0u);
@@ -266,7 +262,7 @@ TEST("course change: timeout, menu open, old quest finishing, and target vanishi
     CourseChangeController controller;
     controller.OnFollowStarted(kQuestA, "They Went That-a-Way");
     controller.BeginConfirmation(MakeRequest(true));
-    const auto invalid = controller.Tick(0.1f, true, false, false);
+    const auto invalid = controller.EvaluatePendingState(true, false, false);
     CHECK(invalid.outcome == Outcome::CancelledTargetInvalid);
     CHECK(!controller.HasPendingConfirmation());
     CHECK_EQ(controller.FollowedQuestFormId(), kQuestA);

@@ -710,8 +710,8 @@ void ProcessQuestConfirmation(bool gameplayBlocked) {
   std::string ignored;
   const bool targetValid =
       g_pendingConfirmSelection.has_value() && RevalidateQuestTarget(*g_pendingConfirmSelection, ignored);
-  const auto tick = g_courseChange.Tick(TimeUtils::FrameSeconds(), oldActive, targetValid,
-                                        gameplayBlocked || Menus::PipBoyHandler::IsExecuting());
+  const auto tick = g_courseChange.EvaluatePendingState(oldActive, targetValid,
+                                                        gameplayBlocked || Menus::PipBoyHandler::IsExecuting());
   if (tick.outcome != Quests::CourseChangeController::TickOutcome::None) {
     g_pendingConfirmSelection.reset();
     CloseConfirmWindow();

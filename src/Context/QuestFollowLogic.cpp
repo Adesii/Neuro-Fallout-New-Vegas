@@ -172,8 +172,7 @@ CourseChangeController::Prompt CourseChangeController::BeginConfirmation(const C
                       .oldQuestName = oldName,
                       .newQuestFormId = request.newQuestFormId,
                       .newQuestName = newName,
-                      .newDescription = request.newDescription.empty() ? newName : request.newDescription,
-                      .elapsedSeconds = 0.0f};
+                      .newDescription = request.newDescription.empty() ? newName : request.newDescription};
 
   std::ostringstream query;
   query << "You were " << (request.oldRouteRunning ? "following " : "working on ") << oldName
@@ -194,8 +193,8 @@ CourseChangeController::Prompt CourseChangeController::BeginConfirmation(const C
 
 void CourseChangeController::AbortPendingConfirmation() { m_pending.reset(); }
 
-CourseChangeController::TickResult CourseChangeController::Tick(float dt, bool oldQuestStillActive,
-                                                                bool newTargetStillValid, bool gameplayBlocked) {
+CourseChangeController::TickResult
+CourseChangeController::EvaluatePendingState(bool oldQuestStillActive, bool newTargetStillValid, bool gameplayBlocked) {
   if (!m_pending)
     return {};
 
@@ -226,15 +225,6 @@ CourseChangeController::TickResult CourseChangeController::Tick(float dt, bool o
     m_pending.reset();
     return {TickOutcome::CancelledTargetInvalid,
             "## Quest change cancelled\n" + newDescription + " is no longer active. Keeping " + oldName + "."};
-  }
-
-  if (dt > 0.0f)
-    m_pending->elapsedSeconds += dt;
-  if (m_pending->elapsedSeconds >= kCourseChangeConfirmTimeout) {
-    const std::string oldName = m_pending->oldQuestName;
-    m_pending.reset();
-    return {TickOutcome::TimedOut,
-            "## Quest change cancelled\nNo confirmation received in time. Keeping " + oldName + "."};
   }
 
   return {};

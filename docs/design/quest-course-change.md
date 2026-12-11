@@ -5,7 +5,7 @@
 Stop Neuro from abandoning a quest she was following on a whim when she calls `select_quest` for a different quest.
 Instead of switching immediately, open a forced Yes/No `ActionWindow` (`confirm_quest_change`) that shows the Pip-Boy
 quest overview for both the previously followed quest and the proposed new quest. Answering `"yes"` switches quests;
-answering `"no"`, letting the prompt time out, or having a menu interrupt gameplay keeps the old quest and its running
+answering `"no"`, or having a menu/game-state change interrupt the prompt, keeps the old quest and its running
 route untouched.
 
 ## Skyrim behavior (idea source only)
@@ -52,7 +52,7 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
 - Forced Yes/No confirmation naming both quests and their Pip-Boy overviews (todo 52).
 - Marking both quests' overviews as shown once the confirmation force is registered.
 - Keeping the current quest and its active walk running while waiting for the confirmation, and keeping them unchanged
-  on `"no"` or timeout.
+  on `"no"` or game-state cancellation.
 
 **Does not transfer:**
 - Skyrim's `unregister_all_actions()` / `register_allowed_actions()` churn: `Actions::ActionWindow` with a force already
@@ -64,8 +64,10 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
   Neuro then calls `do_current_quest` when ready to travel.
 - Skyrim's `GetJournalTextForInstance` prose: FNV has no player-facing journal prose (see
   `docs/design/quest-description-on-first-follow.md`); the confirmation shows each quest's Pip-Boy overview instead.
-- Skyrim's lack of timeout: in neuro-FNV the confirmation window times out after a bounded duration (`45 s`) and
-  defaults to `"no"`, so a dropped or ignored force never strands the global force guard.
+- Note on timeouts: the Neuro API has no cancel-force command, and the official Unity/Godot `ActionWindow`
+  implementations disable end-timeouts once `State == Forced` (as do all other forced `ActionWindow`s in `neuro-FNV`).
+  Accordingly, `confirm_quest_change` does **not** use a client-side timer; it ends only on Neuro's answer or a live
+  game-state cancellation (menu/popup opening, old quest finishing, target vanishing, or load/disconnect).
 
 ## Proposed design
 
@@ -76,7 +78,7 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
      - `followedQuestFormId` (set when `do_current_quest` begins a route, cleared on `"yes"` confirmation or when the
        followed quest is no longer active, reset on load/disconnect).
      - Pending confirmation state: generation counter, `oldQuestFormId`, `oldQuestSummary`, `newQuestFormId`,
-       `newQuestSummary`, `newObjectiveDescription`, elapsed timer (`kCourseChangeConfirmTimeout = 45.0f`).
+       `newQuestSummary`, `newObjectiveDescription`.
    - Decision API:
      - `EvaluateSwitch(activeRouteQuestId, previousFollowedStillActive, targetQuestId, gameplayBlocked, forceOutstanding)`:
        returns `SwitchDecision`:
@@ -88,8 +90,8 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
        - `RejectMenuOpen` (a menu is currently blocking gameplay, so a gameplay confirmation force should not fight
          menus for the force guard).
      - `StartConfirmation(...)` -> begins pending confirmation and returns the force `query` and `state`.
-     - `Tick(dt, oldQuestStillActive, newTargetStillValid, gameplayBlocked)` -> returns `TickOutcome` (`None`,
-       `TimedOut`, `CancelledByMenu`, `CancelledTargetInvalid`, `CancelledOldQuestFinished`).
+     - `EvaluatePendingState(oldQuestStillActive, newTargetStillValid, gameplayBlocked)` -> returns `TickOutcome`
+       (`None`, `CancelledByMenu`, `CancelledTargetInvalid`, `CancelledOldQuestFinished`).
      - `Resolve(generation, confirm)` -> validates generation, transitions state, clears `followedQuestFormId` on
        confirm, and returns the silent context message to send.
    - `FormatSelectQuestMessage(previousQuestId, previousQuestName, stoppedRoute, newSelectionName, newSelectionDescription)`:
@@ -125,11 +127,10 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
    - `Process(bool gameplayBlocked)`:
      - Cleans up `Ended` confirmation windows and retries `Closing` windows.
      - While a confirmation is pending (and not awaiting `HasPendingResult("confirm_quest_change")`):
-       - Ticks the controller (`TimeUtils::FrameSeconds()`).
+       - Evaluates live game state (`EvaluatePendingState`).
        - If `gameplayBlocked` becomes true (e.g., dialogue or popup opened), closes `g_confirmWindow` immediately to
          yield the process-wide force guard to the menu, treats the interruption as `"no"`, and sends a brief silent
          note.
-       - If the timeout (`45 s`) expires, closes `g_confirmWindow`, treats as `"no"`, and sends a silent note.
        - If the old followed quest finishes/disappears or the proposed target becomes invalid, closes `g_confirmWindow`
          and notifies Neuro.
    - `Reset()`: calls `g_confirmWindow->Release()`, resets both `CourseChangeController` and `QuestOverviewTracker`.
@@ -147,16 +148,15 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
 - Rejection when a confirmation is already pending, another force is outstanding, or a menu is open.
 - `"yes"` clears `followedQuestFormId` so a subsequent `select_quest` before calling `do_current_quest` does not re-ask;
   `"no"` keeps `followedQuestFormId` so another switch attempt asks again.
-- Timeout (`45 s`) resolves as `"no"`, keeping `followedQuestFormId`.
-- Menu interruption, old quest finishing, and target invalidation cancel the pending confirmation cleanly.
+- Menu interruption, old quest finishing, and target invalidation cancel the pending confirmation cleanly; steady valid
+  state does not time out.
 - Stale generation rejection.
 - ActionWindow + ActionRegistry dispatch order test (`FakeNeuro`): validate -> revalidate -> unregister window ->
   `action/result` -> execute.
 
 ## Unverified assumptions
 
-- `45 s` confirmation timeout and `Medium` force priority have not been playtested on stream; tune if Neuro needs more
-  or less time to finish speaking.
+- `Medium` force priority has not been playtested on stream; tune if Neuro needs more or less urgency while walking.
 - Interaction when a game popup or dialogue opens on the exact same frame as `confirm_quest_change`: `GameplayHandler`
   releases the force on that frame in `Process(true)` and menu handlers retry after `kRegisterRetryDelay` (`500 ms`),
   which matches existing menu obstruction handling but needs live verification.
@@ -176,8 +176,6 @@ Reference: `neuro-sdk` (`0cad33a`), `API/SPECIFICATION.md`.
 6. With quest A selected and followed, call `select_quest` for another objective/target of quest A: switches immediately
    with no confirmation.
 7. With no quest followed yet (fresh load), call `select_quest`: switches immediately with no confirmation.
-8. Ignore `confirm_quest_change` for 45 seconds: times out as `"no"`, unregisters cleanly, quest A keeps walking, and
-   subsequent forces (e.g., dialogue/popup) still work.
-9. While `confirm_quest_change` is pending, open a menu or trigger a dialogue/popup: confirmation cancels as `"no"`,
+8. While `confirm_quest_change` is pending, open a menu or trigger a dialogue/popup: confirmation cancels as `"no"`,
    releases the force guard, and the menu's own force opens cleanly.
-10. Load a save or disconnect while `confirm_quest_change` is pending: state resets cleanly with no stale force held.
+9. Load a save or disconnect while `confirm_quest_change` is pending: state resets cleanly with no stale force held.
