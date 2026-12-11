@@ -184,3 +184,19 @@ TEST("route debug: the path check's rays, blocked spot and detour are drawn, wit
   BuildOverlay(empty, TestCamera(), 1.0f, nothing);
   CHECK_EQ(nothing.Triangles(), size_t{0});
 }
+
+TEST("route debug: engine chain formatting lists count, loaded span and navmesh ids") {
+  const std::vector<ChainNode> chain = {
+      {0x00177B22u, 3u, true},
+      {0x00177B31u, 1u, true},
+      {0x00177B2Du, 3u, false},
+  };
+  CHECK_EQ(DescribeChain(chain, 0, 1), std::string("3 navmeshes, loaded 0..1: 00177B22 > 00177B31 > 00177B2D"));
+  const std::vector<ChainNode> withDoor = {
+      {0x00177B22u, 3u, true},
+      {0u, 4u, false},
+      {0x00177B2Du, 3u, false},
+  };
+  CHECK_EQ(DescribeChain(withDoor, 0, 0), std::string("3 navmeshes, loaded 0..0: 00177B22 > door > 00177B2D"));
+  CHECK_EQ(DescribeChain({}, -1, -1), std::string("0 navmeshes, loaded -1..-1"));
+}

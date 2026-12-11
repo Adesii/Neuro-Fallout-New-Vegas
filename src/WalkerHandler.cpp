@@ -259,9 +259,12 @@ struct WalkerState {
   WalkerLogic::ProgressTracker progress;
   WalkerLogic::RecoveryPlanner planner;
   Recovery recovery;
-  // Raycast path check: the pathfinder's nodes of the last route search (empty when it found none), the one steered
-  // at, whether the route was searched this frame, and the detour being planned or walked.
+  // Raycast path check: the pathfinder's nodes of the last route search (empty when it found none), the navmesh of
+  // each node, the engine's navmesh chain, the node steered at, whether the route was searched this frame, and the
+  // detour being planned or walked.
   std::vector<PathPoint3> routeNodes;
+  std::vector<uint32_t> routeNodeNavmesh;
+  std::vector<uint32_t> routeEngineChain;
   size_t routeChosen = 0;
   bool routeRefreshed = false;
   PathProbe::DetourTracker detour;
@@ -330,6 +333,8 @@ struct DebugCapture {
   bool hasLogged = false;
   RouteDebug::Route logged;
   RouteDebug::Mode loggedMode = RouteDebug::Mode::None;
+  std::string loggedChain;
+  int loggedSearchFail = 0; // 0 none, 1 Solve returned false, 2 Solve returned an incomplete path
   bool wasEnabled = false;
 };
 DebugCapture g_debug;
@@ -396,6 +401,8 @@ void ResetRouteState() {
   g_state.recovery = {};
   g_state.lockedDoor.clear();
   g_state.routeNodes.clear();
+  g_state.routeNodeNavmesh.clear();
+  g_state.routeEngineChain.clear();
   g_state.routeChosen = 0;
   g_state.routeRefreshed = false;
   g_state.detour.Reset();
@@ -512,8 +519,31 @@ bool BuildPathPoint(PlayerCharacter *player, const NiPoint3 &destination, PathPo
     if (auto *cell = WorldUtils::CellAt(player, destination.x, destination.y))
       g_state.waypointMarker->parentCell = cell;
   Pathing::PathResult path;
-  if (!Pathing::BuildPath(player, g_state.waypointMarker, path, g_avoid.empty() ? nullptr : &g_avoid) ||
-      path.nodes.empty())
+  const bool built = Pathing::BuildPath(player, g_state.waypointMarker, path, g_avoid.empty() ? nullptr : &g_avoid);
+  if (keepRoute && WalkerOverlay::Logs(WalkerOverlay::LogLevel::Routes)) {
+    if (!path.chain.empty()) {
+      std::vector<RouteDebug::ChainNode> chain;
+      chain.reserve(path.chain.size());
+      for (const Pathing::ChainNode &node : path.chain)
+        chain.push_back({node.navmeshId, node.flags, node.loaded});
+      const std::string line = RouteDebug::DescribeChain(chain, path.firstLoaded, path.lastLoaded);
+      if (line != g_debug.loggedChain) {
+        g_debug.loggedChain = line;
+        _MESSAGE("Walker engine chain: %s", line.c_str());
+      }
+    }
+    if (!built) {
+      const int failKind = !path.solved ? 1 : path.incomplete ? 2 : 0;
+      if (failKind != 0 && failKind != g_debug.loggedSearchFail) {
+        g_debug.loggedSearchFail = failKind;
+        _MESSAGE("Walker path search: %s",
+                 failKind == 1 ? "Solve returned false" : "Solve returned an incomplete path");
+      }
+    } else {
+      g_debug.loggedSearchFail = 0;
+    }
+  }
+  if (!built || path.nodes.empty())
     return false;
   size_t chosen = path.nodes.size() - 1;
   for (size_t index = 1; index < path.nodes.size(); ++index) {
@@ -526,6 +556,12 @@ bool BuildPathPoint(PlayerCharacter *player, const NiPoint3 &destination, PathPo
   pathPoint = path.nodes[chosen];
   if (keepRoute) {
     g_state.routeNodes = path.nodes;
+    g_state.routeNodeNavmesh = path.nodeNavmesh;
+    g_state.routeEngineChain.clear();
+    g_state.routeEngineChain.reserve(path.chain.size());
+    for (const Pathing::ChainNode &node : path.chain)
+      if (node.navmeshId != 0)
+        g_state.routeEngineChain.push_back(node.navmeshId);
     g_state.routeChosen = chosen;
     g_state.routeLength = path.distance;
   }
@@ -543,6 +579,8 @@ bool BuildPathPoint(PlayerCharacter *player, const NiPoint3 &destination, PathPo
 PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &destination, RouteDebug::Route *debug) {
   using RouteDebug::Mode;
   g_state.routeNodes.clear(); // stays empty unless a path is found: the check then sweeps the straight line
+  g_state.routeNodeNavmesh.clear();
+  g_state.routeEngineChain.clear();
   g_state.routeChosen = 0;
   g_state.routeLength = -1.0f;
   g_state.routeSnapped = false;

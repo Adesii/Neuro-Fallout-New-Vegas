@@ -56,6 +56,16 @@ float PathLength(const Route &route);
 // every node's position.
 std::string Describe(const Route &route, const Point3 &player);
 
+// One entry of the engine pathfinder's virtual-node chain (todo 54).
+struct ChainNode {
+  uint32_t navmeshId = 0;
+  uint32_t flags = 0; // VirtualPathingNode flags: 1 navmesh, 2 real position, 4 door
+  bool loaded = false;
+};
+
+// "N navmeshes, loaded I..J: 00177B22 > 00177B31 > ..." for the route log.
+std::string DescribeChain(const std::vector<ChainNode> &chain, int firstLoaded, int lastLoaded);
+
 // Where the player went: a point every `kSpacing` units, at most `kMaxPoints` (the oldest are dropped).
 class Trail {
 public:

@@ -98,22 +98,42 @@ bool BuildPath(Actor *actor, TESObjectREFR *target, PathResult &out, const std::
   CdeclCall<void>(0x9DBC90, actor, request.Get(), &destination, target->parentCell, target->parentCell->worldSpace,
                   0.0f, avoidNodes);
 
-  if (!CdeclCall<bool>(0x6D0900, request.Get(), solution.Get()))
-    return false;
+  out.solved = CdeclCall<bool>(0x6D0900, request.Get(), solution.Get());
 
   auto *solutionData = solution.Get();
-  if (solutionData->incompletePath)
+  out.incomplete = solutionData->incompletePath != 0;
+  out.firstLoaded = solutionData->firstLoadedVirtualNodeIndex;
+  out.lastLoaded = solutionData->lastLoadedVirtualNodeIndex;
+  if (solutionData->virtualNodes.data && solutionData->virtualNodes.size > 0) {
+    constexpr UINT32 kMaxChainNodes = 8192;
+    const UINT32 chainCount = (std::min)(solutionData->virtualNodes.size, kMaxChainNodes);
+    out.chain.reserve(chainCount);
+    for (UINT32 i = 0; i < chainCount; ++i) {
+      const VirtualPathingNodeLayout &vn = solutionData->virtualNodes.data[i];
+      auto *info = static_cast<const NavMeshInfoLayout *>(vn.location.navMeshInfo);
+      ChainNode entry;
+      entry.navmeshId = info ? info->navMeshId : 0;
+      entry.flags = vn.flags;
+      entry.loaded = info && info->navMesh != nullptr;
+      out.chain.push_back(entry);
+    }
+  }
+
+  if (!out.solved || out.incomplete)
     return false;
 
   const UINT32 nodeCount = ThisCall<UINT32>(0x8B6800, solution.Get());
   const UINT32 safeCount = (std::min)(nodeCount, kMaxPathNodes);
   out.nodes.reserve(safeCount);
+  out.nodeNavmesh.reserve(safeCount);
 
   for (UINT32 i = 0; i < safeCount; ++i) {
     auto *node = ThisCall<PathingNodeLayout *>(0x6E7970, solution.Get(), i);
     if (!node)
       break;
     out.nodes.push_back(node->pathingLocation.location);
+    auto *nodeInfo = static_cast<const NavMeshInfoLayout *>(node->pathingLocation.navMeshInfo);
+    out.nodeNavmesh.push_back(nodeInfo ? nodeInfo->navMeshId : 0);
   }
 
   if (out.nodes.empty())

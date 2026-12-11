@@ -116,6 +116,27 @@ std::string Describe(const Route &route, const Point3 &player) {
   return out;
 }
 
+std::string DescribeChain(const std::vector<ChainNode> &chain, int firstLoaded, int lastLoaded) {
+  char buffer[96];
+  std::snprintf(buffer, sizeof(buffer), "%zu navmeshes, loaded %d..%d", chain.size(), firstLoaded, lastLoaded);
+  std::string out = buffer;
+  if (chain.empty())
+    return out;
+  out += ": ";
+  for (size_t index = 0; index < chain.size(); ++index) {
+    if (index > 0)
+      out += " > ";
+    const ChainNode &node = chain[index];
+    if (node.navmeshId == 0 && (node.flags & 4u) != 0) {
+      out += "door";
+    } else {
+      std::snprintf(buffer, sizeof(buffer), "%08X", static_cast<unsigned>(node.navmeshId));
+      out += buffer;
+    }
+  }
+  return out;
+}
+
 void Trail::Add(const Point3 &p) {
   if (!m_points.empty() && Distance(m_points.back(), p) < kSpacing)
     return;
