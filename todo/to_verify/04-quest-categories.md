@@ -1,6 +1,6 @@
 # 04 - Quest categories: main / DLC / optional
 
-Status: in progress (grouped listing and DLC/mod tags done, to verify; main vs side needs in-game data)
+Status: to verify
 
 ## Problem
 `query_quests` and `select_quest` list every quest alike, but quests differ: main story, DLC, and optional/side
@@ -55,7 +55,7 @@ Manual in-game checks:
 3. An objective without a map marker: listed under its quest without an id, and the Pip-Boy shows the same objective.
 4. The selected quest's heading carries "(selected)".
 
-## Categories (2026-11-10, research and partial implementation)
+## Categories (2026-11-10, completed 2026-12-11)
 
 ### Research: what in the data distinguishes them
 - **No main/side field.** `TESQuest` (FNV 1.4.0.525) holds flags, priority, delay, stages, objectives/variables,
@@ -70,39 +70,58 @@ Manual in-game checks:
   `ModList::loadedMods` in `GetNthModName`, also from `*(DataHandler**)0x11C3F2C`. (JG's offset comments for
   `uiCompiledFileCount`/`pFileArray` say 0x214/0x218, but with an 8-byte `BSSimpleList` at 0x210 the compiled offsets
   are 0x218/0x21C, which is what JIP's `ModList` (`loadedModCount` +0x08, `loadedMods` +0x0C at 0x210) says.)
-- **Main vs side: no source in the corpus.** No reference repository lists FNV main-quest editor IDs, form ids or
-  DLC plugin file names. The public wikis (fallout.fandom.com, geckwiki.com) are blocked by this Cloud session's
-  network policy, so the main-quest list could not be sourced and was not filled from memory. Quest priority is not
-  known to separate them either (no source).
+- **Main vs side & add-on master filenames (verified 2026-12-11 from local ESMs).** The 2026-11-10 Cloud session could
+  not access the ESMs or wikis; on 2026-12-11 all 9 official add-on master filenames were verified from local game
+  `Data/*.esm` files and the 27 base-game main-story Editor IDs were verified from `FalloutNV.esm` `QUST` records.
 - **Pip-Boy:** FalloutNVAccess `src/menus/MapMenuHandler.cpp` reads the quest list flat (name, `_selected` trait,
   flags); nothing in it groups quests by category.
 
-### Built (engine-free part host-tested, engine part compiled by nobody yet)
-- `Quests::Classify(pluginFile, editorId, mainEditorIds)` in `src/Context/QuestListing.*`:
-  - base game file (`FalloutNV.esm`, any case) or unknown file: "main story" / "side quest" by the main list; while
-    `MainQuestEditorIds()` is **empty** (it is), every base-game quest is tagged "base game" instead, so nothing is
-    wrongly called a side quest;
-  - known add-on masters: "DLC: Dead Money", "DLC: Honest Hearts", "DLC: Old World Blues", "DLC: Lonesome Road",
-    "DLC: Gun Runners' Arsenal", "DLC: Courier's Stash" (Caravan/Classic/Mercenary/Tribal packs). **The file names
-    are the commonly known ones, not sourced**; a wrong name only falls through to the next rule;
-  - any other plugin: "mod: <file name without extension>".
-- Ordering: `Quests::CategoryRank` puts main story first (rank 0), everything else after it with its own priority
-  (designer's decision: DLC not pushed below side quests). Catalog ids and the listing share the order.
-- The quest heading carries the tag: `### Ain't That a Kick (base game, selected)`, `### Bitter Springs (DLC: Honest
-  Hearts)`.
-- `GameplayHandler`: `QuestPluginFile` (the data handler read above), `QuestEditorId` (`editorName`), and one
-  `_DMESSAGE` per quest per `query_quests`:
-  `Quest <formid> "<name>" editor=<id> plugin=<file> priority=<n> category=<tag>` to collect the real data.
+## Result (2026-12-11)
 
-### Left (needs the game)
-1. Build with `just debug` (not compiled in Cloud: no MSVC).
-2. In game, with the DLCs installed, run `query_quests` at several points of the main story and read the
-   `Quest ...` log lines: check the plugin names (fix `kKnownAddOns` if one differs) and that base-game quests say
-   `plugin=FalloutNV.esm`.
-3. From those lines (or the GECK), collect the editor IDs of the base-game main quests (Ain't That a Kick, They Went
-   That-a-Way, Ring-a-Ding-Ding!, the four endgame lines) and put them in `kMainQuestEditorIds`
-   (`src/Context/QuestListing.cpp`); then the tags become "main story" / "side quest" and main story sorts first.
-   Decide with the designer whether faction quests that only lead into an endgame line count as main.
-4. Manual checks after that: a main quest is listed first with "main story", a side quest says "side quest", a DLC
-   quest "DLC: <name>" and sits in priority order with the side quests, a quest from a mod "mod: <file>", and
-   `select_quest` ids still match the printed lines.
+Built (`src/Context/QuestListing.*`, `src/Actions/Gameplay/QueryQuestsAction.cpp`, `src/GameplayHandler.cpp`, host-tested
+in `tests/QuestListingTests.cpp`):
+- `Quests::Classify(pluginFile, editorId, mainEditorIds)` in `src/Context/QuestListing.*`:
+  - Base game (`FalloutNV.esm`, any case) or empty plugin name: matches `editorId` (case-insensitively) against
+    `MainQuestEditorIds()` to tag `"main story"` (`CategoryKind::Main`) or `"side quest"` (`CategoryKind::Side`).
+    Passing an empty span still falls back to `"base game"` (`CategoryKind::BaseGame`).
+  - Official add-on masters (all 9 filenames verified against local `Data/*.esm` files): `DeadMoney.esm` -> `"DLC: Dead
+    Money"`, `HonestHearts.esm` -> `"DLC: Honest Hearts"`, `OldWorldBlues.esm` -> `"DLC: Old World Blues"`,
+    `LonesomeRoad.esm` -> `"DLC: Lonesome Road"`, `GunRunnersArsenal.esm` -> `"DLC: Gun Runners' Arsenal"`, and
+    `CaravanPack.esm`, `ClassicPack.esm`, `MercenaryPack.esm`, `TribalPack.esm` -> `"DLC: Courier's Stash"`.
+  - Any other plugin: `"mod: <file name without extension>"`.
+- `kMainQuestEditorIds` (`src/Context/QuestListing.cpp`) populated with the 27 base-game main-story Editor IDs verified
+  from `FalloutNV.esm` `QUST` records:
+  - Act I (3): `VCG01` (Ain't That a Kick in the Head), `VMQ01` (They Went That-a-Way), `VMQTops` (Ring-a-Ding-Ding!)
+  - Mr. House (9): `VMQHouse1`..`VMQHouse8`, `VHDHouseBattle` (All or Nothing)
+  - Independent / Yes Man (6): `VMQYesManFailsafe` (Wild Card: Ace in the Hole), `VMQYesMan01` (Wild Card: Change in
+    Management), `VMQYesMan01a` (Wild Card: You and What Army?), `VMQYesMan02` (Wild Card: Side Bets), `VMQYesMan03`
+    (Wild Card: Finishing Touches), `VHDIndependentBattle` (No Gods, No Masters)
+  - NCR (5): `VMS23` (Things That Go Boom), `VMS29` (Kings' Gambit), `VMQ05` (For the Republic, Part 2), `VMQ03a`
+    (You'll Know It When It Happens), `vHDBattleController` (Eureka!)
+  - Caesar's Legion (4): `VMQ02` (Render Unto Caesar), `VMS35` (Et Tumor, Brute?), `VMQ03b` (Arizona Killer),
+    `VHDLegionBattle` (Veni, Vidi, Vici)
+  - Deliberately excluded: cut content (`VMQHouseLockdown`, `VMQHouse`, `VMQ04`, `VMQ06`), optional Goodsprings
+    tutorials (`VCG02`, `VCG03`), and passive warning quests (`VMQCaesarFail`, `VMQNCRFail`, `VMQHouseFail`).
+- Ordering (`Quests::CategoryRank` + `Quests::ListedBefore`): main story sits first (rank 0), and side/DLC/mod quests
+  share rank 1 so DLC and side quests interleave by quest priority. Catalog ids and `BuildQuestListing` share this order.
+- `GameplayHandler`: `QuestPluginFile`, `QuestEditorId`, and diagnostic `_DMESSAGE` lines
+  (`Quest <formid> "<name>" editor=<id> plugin=<file> priority=<n> category=<tag>`).
+- `QueryQuestsAction` (`src/Actions/Gameplay/QueryQuestsAction.cpp`): description updated to note that quests are
+  grouped with category tags (main story first).
+
+Unverified in game:
+- Runtime `TESDataHandler::pFileArray` offset (`0x218`/`0x21C` vs JG comment `0x214`/`0x218`): verify `Quest ... plugin=`
+  log lines report `FalloutNV.esm`, DLC masters, and mod filenames properly.
+- Runtime `TESQuest::editorName` population: verify `Quest ... editor=` log lines are populated in game and match the
+  `FalloutNV.esm` `QUST` Editor IDs.
+- Designer confirmation on whether NCR/Legion Act II lead-ins `VMS23` (Things That Go Boom), `VMS29` (Kings' Gambit),
+  and `VMS35` (Et Tumor, Brute?) count as main story (currently included).
+- Full Windows DLL build (`just debug`) and host tests (`bash tools/test.sh`) pass; in-game verification of runtime behavior and grouped/markerless objectives (see `## Grouped listing`) remains.
+
+Manual in-game checklist:
+1. Main quest is listed first with `"main story"`, even when active side/DLC quests have higher priority.
+2. Side quest is tagged `"side quest"`.
+3. DLC quest is tagged `"DLC: <name>"` and priority-ordered (interleaved) with side quests.
+4. Mod quest is tagged `"mod: <file>"`.
+5. `select_quest` ids match the printed lines in `query_quests`.
+6. Check `Quest ... editor=` and `plugin=` log lines to confirm runtime `TESQuest::editorName` and `TESDataHandler::pFileArray`.

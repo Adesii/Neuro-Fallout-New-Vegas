@@ -9,8 +9,8 @@ namespace {
 
 const Definition kDefinition = {
     .name = "query_quests",
-    .description = "List current incomplete quest objectives and ids that can be passed to select_quest, and say "
-                   "which quest is already selected.",
+    .description = "List current incomplete quest objectives, grouped by quest with category tags (main story first) "
+                   "and ids that can be passed to select_quest, and say which quest is already selected.",
     .schema = {}};
 
 } // namespace

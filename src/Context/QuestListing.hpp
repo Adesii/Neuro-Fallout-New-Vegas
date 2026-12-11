@@ -33,8 +33,8 @@ struct SelectedQuest {
 // Quest categories (todo 04). FNV quest data has no main/side field: TESQuest holds flags, priority and the editor ID
 // (JG/JIP GameForms.h, TESQuest +0x3C..+0x64) and nothing else that says "main story". So:
 // - DLC (and other add-ons) are told apart by the plugin that defines the quest (the form id's load-order index).
-// - Main vs side in the base game needs a list of main-quest editor IDs (MainQuestEditorIds). That list could not be
-//   sourced in Cloud and is empty, so base-game quests are tagged "base game" until it is filled from in-game data.
+// - Main vs side in the base game uses MainQuestEditorIds(), populated from FalloutNV.esm QUST records. Passing an
+//   empty span to Classify() still falls back to CategoryKind::BaseGame ("base game").
 enum class CategoryKind { Main, Side, BaseGame, Dlc, Mod };
 
 struct Category {
@@ -45,7 +45,8 @@ struct Category {
 // The base game's master file name (compared without case).
 inline constexpr std::string_view kBaseGameFile = "FalloutNV.esm";
 
-// The base game's main-quest editor IDs. Empty until verified in game (see todo 04); while empty, no quest is "main".
+// The base game's main-quest editor IDs, populated from FalloutNV.esm QUST records (passing an empty span to
+// Classify() still falls back to "base game"; runtime TESQuest::editorName still needs in-game verification).
 std::span<const std::string_view> MainQuestEditorIds();
 
 // `pluginFile` is the file that defines the quest (empty if unknown: treated as the base game). `mainEditorIds` is

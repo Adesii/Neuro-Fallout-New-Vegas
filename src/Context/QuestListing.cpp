@@ -19,8 +19,8 @@ struct KnownAddOn {
   std::string_view name;
 };
 
-// The official add-on masters. File names are the commonly known ones, NOT confirmed from the reference corpus
-// (no reference repository names them); check them against the "Quest ... plugin=" log lines in game. A wrong or
+// The official add-on masters. All 9 filenames were verified from local game Data/*.esm files; runtime
+// TESDataHandler::pFileArray still needs in-game verification against the "Quest ... plugin=" log lines. A wrong or
 // missing entry only changes the label: the quest is then tagged as a mod with its file name.
 constexpr std::array<KnownAddOn, 9> kKnownAddOns{{
     {"DeadMoney.esm", "Dead Money"},
@@ -34,8 +34,43 @@ constexpr std::array<KnownAddOn, 9> kKnownAddOns{{
     {"TribalPack.esm", "Courier's Stash"},
 }};
 
-// Empty on purpose: see the header. Fill with verified editor IDs only.
-constexpr std::array<std::string_view, 0> kMainQuestEditorIds{};
+// Base-game main-story quest Editor IDs verified from FalloutNV.esm QUST records (runtime TESQuest::editorName
+// still needs in-game verification). Excludes cut content (VMQHouseLockdown, VMQHouse, VMQ04, VMQ06), optional
+// Goodsprings tutorials (VCG02, VCG03), and passive warning quests (VMQCaesarFail, VMQNCRFail, VMQHouseFail).
+constexpr std::array<std::string_view, 27> kMainQuestEditorIds{{
+    // Act I
+    "VCG01",
+    "VMQ01",
+    "VMQTops",
+    // Mr. House
+    "VMQHouse1",
+    "VMQHouse2",
+    "VMQHouse3",
+    "VMQHouse4",
+    "VMQHouse5",
+    "VMQHouse6",
+    "VMQHouse7",
+    "VMQHouse8",
+    "VHDHouseBattle",
+    // Independent / Yes Man
+    "VMQYesManFailsafe",
+    "VMQYesMan01",
+    "VMQYesMan01a",
+    "VMQYesMan02",
+    "VMQYesMan03",
+    "VHDIndependentBattle",
+    // NCR
+    "VMS23",
+    "VMS29",
+    "VMQ05",
+    "VMQ03a",
+    "vHDBattleController",
+    // Caesar's Legion
+    "VMQ02",
+    "VMS35",
+    "VMQ03b",
+    "VHDLegionBattle",
+}};
 
 } // namespace
 

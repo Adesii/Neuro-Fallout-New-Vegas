@@ -1,6 +1,8 @@
 #include "Context/QuestListing.hpp"
 #include "TestFramework.hpp"
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,12 +94,75 @@ constexpr std::string_view kMainIds[] = {"MainQuestOne", "MainQuestTwo"};
 
 } // namespace
 
-TEST("quest category: base game quests are untold apart while the main list is empty") {
-  CHECK(MainQuestEditorIds().empty());
-  const Category category = Classify("FalloutNV.esm", "MainQuestOne", MainQuestEditorIds());
+TEST("quest category: base game quests fall back to base game when an empty main list is passed") {
+  const Category category = Classify("FalloutNV.esm", "VCG01", std::span<const std::string_view>{});
   CHECK(category.kind == CategoryKind::BaseGame);
   CHECK_EQ(category.label, std::string("base game"));
-  CHECK(Classify("", "Anything", MainQuestEditorIds()).kind == CategoryKind::BaseGame); // unknown file: base game
+  CHECK(Classify("", "Anything", std::span<const std::string_view>{}).kind ==
+        CategoryKind::BaseGame); // unknown file: base game
+}
+
+TEST("quest category: MainQuestEditorIds covers Act I and all four factions case-insensitively") {
+  const auto mainIds = MainQuestEditorIds();
+  CHECK(!mainIds.empty());
+  CHECK_EQ(mainIds.size(), static_cast<std::size_t>(27));
+
+  constexpr std::string_view kExpectedMain[] = {
+      // Act I
+      "VCG01", "VMQ01", "VMQTops",
+      // Mr. House
+      "VMQHouse1", "VMQHouse2", "VMQHouse3", "VMQHouse4", "VMQHouse5", "VMQHouse6", "VMQHouse7", "VMQHouse8",
+      "VHDHouseBattle",
+      // Independent / Yes Man
+      "VMQYesManFailsafe", "VMQYesMan01", "VMQYesMan01a", "VMQYesMan02", "VMQYesMan03", "VHDIndependentBattle",
+      // NCR
+      "VMS23", "VMS29", "VMQ05", "VMQ03a", "vHDBattleController",
+      // Caesar's Legion
+      "VMQ02", "VMS35", "VMQ03b", "VHDLegionBattle",
+      // Case-insensitive variants
+      "vcg01", "vmq01", "vmqtops", "vmqhouse1", "vhdhousebattle", "vmqyesmanfailsafe", "vhdindependentbattle", "vms23",
+      "vms29", "vmq05", "vmq03a", "VHDBattleController", "vmq02", "vms35", "vmq03b", "vhdlegionbattle"};
+  for (const std::string_view editorId : kExpectedMain) {
+    const Category category = Classify("FalloutNV.esm", editorId, mainIds);
+    CHECK(category.kind == CategoryKind::Main);
+    CHECK_EQ(category.label, std::string("main story"));
+  }
+}
+
+TEST("quest category: base game side, tutorial, warning and cut quests classify as side quest") {
+  const auto mainIds = MainQuestEditorIds();
+  constexpr std::string_view kExpectedSide[] = {
+      "VCG02",    "VCG03", "VMS16", "VMQNCRFail", "VMQCaesarFail", "VMQHouseFail", "VMQHouseLockdown",
+      "VMQHouse", "VMQ04", "VMQ06"};
+  for (const std::string_view editorId : kExpectedSide) {
+    const Category category = Classify("FalloutNV.esm", editorId, mainIds);
+    CHECK(category.kind == CategoryKind::Side);
+    CHECK_EQ(category.label, std::string("side quest"));
+  }
+}
+
+TEST("quest category: all nine official add-on masters classify to their DLC labels") {
+  struct ExpectedAddOn {
+    std::string_view file;
+    std::string_view label;
+  };
+  constexpr ExpectedAddOn kExpected[] = {
+      {"DeadMoney.esm", "DLC: Dead Money"},
+      {"HonestHearts.esm", "DLC: Honest Hearts"},
+      {"OldWorldBlues.esm", "DLC: Old World Blues"},
+      {"LonesomeRoad.esm", "DLC: Lonesome Road"},
+      {"GunRunnersArsenal.esm", "DLC: Gun Runners' Arsenal"},
+      {"CaravanPack.esm", "DLC: Courier's Stash"},
+      {"ClassicPack.esm", "DLC: Courier's Stash"},
+      {"MercenaryPack.esm", "DLC: Courier's Stash"},
+      {"TribalPack.esm", "DLC: Courier's Stash"},
+  };
+  const auto mainIds = MainQuestEditorIds();
+  for (const auto &addOn : kExpected) {
+    const Category category = Classify(addOn.file, "VCG01", mainIds);
+    CHECK(category.kind == CategoryKind::Dlc);
+    CHECK_EQ(category.label, std::string(addOn.label));
+  }
 }
 
 TEST("quest category: with a main list, base game quests are main story or side quests") {
@@ -140,6 +205,33 @@ TEST("quest listing: the heading carries the category tag, and selected after it
                "\n\n## Current quest objectives\n\n### Ain't That a Kick (main story, selected)\n"
                "- `1` - Talk to Sunny - here\n\n### Bitter Springs (DLC: Honest Hearts)\n- `2` - Find the camp - there"
                "\n\n### Side Thing\n- `3` - Do it - far");
+}
+
+TEST("quest listing: main story precedes higher-priority side and DLC quests while DLC and side interleave") {
+  const auto mainIds = MainQuestEditorIds();
+  const auto makeRow = [&](std::string_view plugin, std::string_view editorId, int priority, uint32_t formId,
+                           const char *questName, const char *objective, int id, const char *location) {
+    const Category category = Classify(plugin, editorId, mainIds);
+    return Row{
+        {CategoryRank(category.kind), priority, formId, 10, 1}, questName, category.label, objective, id, location};
+  };
+
+  // Unsorted input; main story has the lowest quest priority (10) yet still sorts first.
+  const std::vector<Row> rows{
+      makeRow("HonestHearts.esm", "NVDLC02MQ01", 20, 0x02001000, "Arrival at Zion", "Follow Chalk", 1, "Zion"),
+      makeRow("FalloutNV.esm", "VMS16", 80, 0x00100001, "My Kind of Town", "Find a sheriff", 2, "Primm"),
+      makeRow("FalloutNV.esm", "VMQ01", 10, 0x00100002, "They Went That-a-Way", "Check Novac", 3, "Novac"),
+      makeRow("DeadMoney.esm", "NVDLC01MQ01", 60, 0x01001000, "Find the Collar", "Enter the villa", 4, "Villa"),
+      makeRow("FalloutNV.esm", "VCG02", 40, 0x00100003, "Back in the Saddle", "Meet Sunny", 5, "Goodsprings"),
+  };
+
+  CHECK_EQ(BuildQuestListing(std::nullopt, rows),
+           std::string("## Current quest objectives"
+                       "\n\n### They Went That-a-Way (main story)\n- `3` - Check Novac - Novac"
+                       "\n\n### My Kind of Town (side quest)\n- `2` - Find a sheriff - Primm"
+                       "\n\n### Find the Collar (DLC: Dead Money)\n- `4` - Enter the villa - Villa"
+                       "\n\n### Back in the Saddle (side quest)\n- `5` - Meet Sunny - Goodsprings"
+                       "\n\n### Arrival at Zion (DLC: Honest Hearts)\n- `1` - Follow Chalk - Zion"));
 }
 
 TEST("quest listing: the selected line says whether do_current_quest is following the quest") {
