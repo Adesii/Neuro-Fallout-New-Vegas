@@ -648,31 +648,91 @@ PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &desti
     }
   }
 
-  auto *cell = GetNavigationCell(player);
+  auto *ownCell = GetNavigationCell(player);
   bool snapped = false;
   NiPoint3 onNavmesh = {0.0f, 0.0f, 0.0f};
-  if (cell) {
-    NiPoint4 closest = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
-    Pathing::GetClosestNavMeshTriangle(cell, effectiveDestination, false, 0.0f, closest);
-    if (closest.x != FLT_MAX) {
+  auto trySnap = [&](const NiPoint3 &point, TESObjectCELL *cellForPath) -> bool {
+    if (!snapped) {
       snapped = true;
-      onNavmesh = {closest.x, closest.y, closest.z};
-      if (debug) {
-        debug->hasSnapped = true;
-        debug->snapped = ToDebugPoint(onNavmesh);
-      }
-      if (BuildPathPoint(player, onNavmesh, pathPoint, debug, true)) {
-        g_state.routeSnapped = true;
-        if (debug)
-          debug->mode = Mode::Snapped;
-        if (!g_state.loggedSnapped) {
-          g_state.loggedSnapped = true;
-          _MESSAGE("Walker found no path to %s itself; heading for the closest navmesh point (%.0f, %.0f, %.0f)",
-                   g_state.command.description.c_str(), onNavmesh.x, onNavmesh.y, onNavmesh.z);
-        }
-        return pathPoint;
+      onNavmesh = point;
+    }
+    if (debug) {
+      debug->hasSnapped = true;
+      debug->snapped = ToDebugPoint(point);
+    }
+    if (!BuildPathPoint(player, point, pathPoint, debug, true, cellForPath))
+      return false;
+    g_state.routeSnapped = true;
+    if (debug)
+      debug->mode = Mode::Snapped;
+    if (!g_state.loggedSnapped) {
+      g_state.loggedSnapped = true;
+      _MESSAGE("Walker found no path to %s itself; heading for the closest navmesh point (%.0f, %.0f, %.0f)",
+               g_state.command.description.c_str(), point.x, point.y, point.z);
+    }
+    return true;
+  };
+
+  // Stage 5 (todo 54): when no path reaches an off-navmesh destination, snap near the destination first (its loaded
+  // cell, then the loaded cells around it, then the nearest NavMeshInfo in the 3x3 cells around it) before falling
+  // back to the player's own cell.
+  TESObjectCELL *destCell = WorldUtils::LoadedCellAt(player, effectiveDestination.x, effectiveDestination.y);
+  bool triedOwnCell = false;
+  if (destCell) {
+    triedOwnCell = (destCell == ownCell);
+    NiPoint4 closest = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
+    Pathing::GetClosestNavMeshTriangle(destCell, effectiveDestination, false, 0.0f, closest);
+    if (closest.x != FLT_MAX && trySnap({closest.x, closest.y, closest.z}, destCell))
+      return pathPoint;
+  }
+
+  if (ownCell && !ownCell->IsInterior() && ownCell->worldSpace) {
+    const int destX = static_cast<int>(std::floor(effectiveDestination.x / 4096.0f));
+    const int destY = static_cast<int>(std::floor(effectiveDestination.y / 4096.0f));
+    struct SnapCandidate {
+      NiPoint3 point;
+      TESObjectCELL *cell = nullptr;
+      float distance = FLT_MAX;
+    };
+    std::vector<SnapCandidate> nearby;
+    for (int dx = -1; dx <= 1; ++dx) {
+      for (int dy = -1; dy <= 1; ++dy) {
+        if (dx == 0 && dy == 0)
+          continue;
+        const float probeX = (static_cast<float>(destX + dx) + 0.5f) * 4096.0f;
+        const float probeY = (static_cast<float>(destY + dy) + 0.5f) * 4096.0f;
+        TESObjectCELL *neighbour = WorldUtils::LoadedCellAt(player, probeX, probeY);
+        if (!neighbour || neighbour == destCell)
+          continue;
+        if (neighbour == ownCell)
+          triedOwnCell = true;
+        NiPoint4 closest = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
+        Pathing::GetClosestNavMeshTriangle(neighbour, effectiveDestination, false, 0.0f, closest);
+        if (closest.x != FLT_MAX)
+          nearby.push_back({{closest.x, closest.y, closest.z}, neighbour, closest.w});
       }
     }
+    std::sort(nearby.begin(), nearby.end(),
+              [](const SnapCandidate &a, const SnapCandidate &b) { return a.distance < b.distance; });
+    for (const SnapCandidate &candidate : nearby) {
+      if (trySnap(candidate.point, candidate.cell))
+        return pathPoint;
+    }
+
+    // Target's cell and its loaded neighbours yielded nothing: try the approximate location of the nearest
+    // NavMeshInfo in the 3x3 cells around the target (0x6D6F60).
+    NiPoint3 approx = {0.0f, 0.0f, 0.0f};
+    if (NavMeshMap::NearestInfoLocation(effectiveDestination, nullptr, ownCell->worldSpace, approx) &&
+        trySnap(approx, nullptr)) {
+      return pathPoint;
+    }
+  }
+
+  if (ownCell && !triedOwnCell) {
+    NiPoint4 closest = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
+    Pathing::GetClosestNavMeshTriangle(ownCell, effectiveDestination, false, 0.0f, closest);
+    if (closest.x != FLT_MAX && trySnap({closest.x, closest.y, closest.z}, ownCell))
+      return pathPoint;
   }
   if (debug) {
     debug->mode = Mode::Straight;
@@ -689,7 +749,7 @@ PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &desti
     else
       _WARNING("Walker found no path to %s and no navmesh near it%s; steering in a straight line at (%.0f, %.0f, "
                "%.0f)",
-               g_state.command.description.c_str(), cell ? "" : " (no navigation cell)", effectiveDestination.x,
+               g_state.command.description.c_str(), ownCell ? "" : " (no navigation cell)", effectiveDestination.x,
                effectiveDestination.y, effectiveDestination.z);
   }
   return {effectiveDestination.x, effectiveDestination.y, effectiveDestination.z};
