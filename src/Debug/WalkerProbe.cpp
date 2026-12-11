@@ -6,8 +6,10 @@
 #include "GameObjects.h"
 #include "GameProcess.h"
 #include "Gamebryo/NiPoint3.hpp"
+#include "Movement/NavChain.hpp"
 #include "Movement/NavGrid.hpp"
 #include "Utils/DebugLog.hpp"
+#include "WalkerHandler.hpp"
 #include "common.hpp"
 #include "decoding.h"
 #include "havok.h"
@@ -16,6 +18,7 @@
 #include "nvse/GameForms.h"
 #include "nvse/ParamInfos.h"
 #include "utils/AimUtils.hpp"
+#include "utils/NavMeshMap.hpp"
 #include "utils/WorldUtils.hpp"
 #include <algorithm>
 #include <cfloat>
@@ -469,10 +472,95 @@ bool Cmd_NWalkerGrid_Execute(COMMAND_ARGS) {
   return true;
 }
 
+// `NWalkerMap`: logs the player's navmesh, its neighbours with the number of border triangles each, and the map
+// chain to the active walk target (todo 54). Main thread only.
+DEFINE_NEURO_COMMAND_PLUGIN(WalkerMap, "Logs the player's navmesh, its neighbours, and the chain to the walk target",
+                            false, 0);
+
+bool Cmd_NWalkerMap_Execute(COMMAND_ARGS) {
+  *result = 0.0;
+  auto *player = PlayerCharacter::GetSingleton();
+  TESObjectCELL *cell = player ? player->GetParentCell() : nullptr;
+  if (!player || !cell) {
+    Console_Print("Walker map: no player in a loaded cell.");
+    return true;
+  }
+  const NiPoint3 feet = player->GetPos();
+  const uint32_t hereId = NavMeshMap::NavmeshAt(feet, cell, cell->worldSpace);
+  if (!hereId) {
+    _MESSAGE("Walker map: player at (%.0f, %.0f, %.0f) in cell %08X resolved to no navmesh.", feet.x, feet.y, feet.z,
+             static_cast<unsigned>(cell->GetFormID()));
+    Console_Print("Walker map: player is not on a navmesh (cell %08X).", static_cast<unsigned>(cell->GetFormID()));
+    return true;
+  }
+
+  const std::vector<NavMeshMap::NeighbourSummary> neighbours = NavMeshMap::DescribeNeighbours(hereId);
+  _MESSAGE("Walker map: player at (%.0f, %.0f, %.0f) in cell %08X on navmesh %08X (%zu neighbours):", feet.x, feet.y,
+           feet.z, static_cast<unsigned>(cell->GetFormID()), static_cast<unsigned>(hereId), neighbours.size());
+  Console_Print("Walker map: navmesh %08X, %zu neighbours (details in neuro-fnv.log):", static_cast<unsigned>(hereId),
+                neighbours.size());
+  for (const NavMeshMap::NeighbourSummary &n : neighbours) {
+    char detail[160];
+    if (n.borderTriangles >= 0) {
+      if (n.ledgeUpTriangles > 0)
+        std::snprintf(detail, sizeof(detail), "%d border triangle(s), %d ledge-up", n.borderTriangles,
+                      n.ledgeUpTriangles);
+      else
+        std::snprintf(detail, sizeof(detail), "%d border triangle(s)", n.borderTriangles);
+    } else {
+      std::snprintf(detail, sizeof(detail), "source navmesh not loaded");
+    }
+    _MESSAGE("Walker map:   -> %08X (%s%s, %s) approx (%.0f, %.0f, %.0f)", static_cast<unsigned>(n.id),
+             n.loaded ? "loaded" : "unloaded", n.preferred ? ", preferred" : "", detail, n.approxLocation.x,
+             n.approxLocation.y, n.approxLocation.z);
+    Console_Print("  %08X: %s (%s%s)", static_cast<unsigned>(n.id), detail, n.loaded ? "loaded" : "unloaded",
+                  n.preferred ? ", preferred" : "");
+  }
+
+  if (Walker::IsActive()) {
+    auto *target = WorldUtils::LookupReference(Walker::GetTargetFormId());
+    if (target) {
+      const NiPoint3 goal = target->GetPos();
+      TESObjectCELL *targetCell = target->parentCell;
+      TESWorldSpace *world = targetCell && targetCell->worldSpace ? targetCell->worldSpace : cell->worldSpace;
+      uint32_t targetId = NavMeshMap::NavmeshAt(goal, targetCell, world);
+      if (!targetId) {
+        NiPoint3 approx = {};
+        NavMeshMap::NearestInfoLocation(goal, targetCell, world, approx, &targetId);
+      }
+      if (!targetId) {
+        _MESSAGE("Walker map: target %s (%08X) at (%.0f, %.0f, %.0f) resolved to no navmesh.",
+                 Walker::GetDescription().c_str(), static_cast<unsigned>(target->GetFormID()), goal.x, goal.y, goal.z);
+        Console_Print("Walker map: walk target has no navmesh.");
+      } else {
+        NavMeshMap::EngineGraph graph;
+        NavChain::BlockedLinks none;
+        const NavChain::Result chain =
+            NavChain::Search(graph, hereId, {feet.x, feet.y, feet.z}, targetId, {goal.x, goal.y, goal.z}, none);
+        if (chain.found) {
+          const std::string text = NavChain::FormatChain(chain.chain);
+          _MESSAGE("Walker map: chain to %s (navmesh %08X): %zu navmeshes (%d expanded): %s",
+                   Walker::GetDescription().c_str(), static_cast<unsigned>(targetId), chain.chain.size(),
+                   chain.expanded, text.c_str());
+          Console_Print("Walker map: chain to target: %zu navmeshes (%s).", chain.chain.size(), text.c_str());
+        } else {
+          _MESSAGE("Walker map: no chain from %08X to %s (navmesh %08X, %d expanded).", static_cast<unsigned>(hereId),
+                   Walker::GetDescription().c_str(), static_cast<unsigned>(targetId), chain.expanded);
+          Console_Print("Walker map: no chain from %08X to %08X.", static_cast<unsigned>(hereId),
+                        static_cast<unsigned>(targetId));
+        }
+      }
+    }
+  }
+  *result = static_cast<double>(neighbours.size());
+  return true;
+}
+
 void RegisterCommands(NVSEInterface *nvse) {
   REG_CMD(nvse, WalkerDetour);
   REG_CMD(nvse, WalkerProbe);
   REG_CMD(nvse, WalkerGrid); // after the other two: their opcodes stay as they were
+  REG_CMD(nvse, WalkerMap);  // takes the next free opcode after WalkerGrid
 }
 
 } // namespace WalkerProbe

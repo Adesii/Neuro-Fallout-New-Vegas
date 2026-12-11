@@ -49,8 +49,8 @@ std::string DescribeHit(const PathProbe::RayHit &hit);
 // Microseconds since an arbitrary start, for timing a burst of rays.
 double NowMicroseconds();
 
-// Registers NWalkerDetour, NWalkerProbe and NWalkerGrid. Call after WalkerOverlay::RegisterCommands: opcodes follow
-// registration order.
+// Registers NWalkerDetour, NWalkerProbe, NWalkerGrid and NWalkerMap. Call after WalkerOverlay::RegisterCommands:
+// opcodes follow registration order.
 void RegisterCommands(NVSEInterface *nvse);
 
 } // namespace WalkerProbe
