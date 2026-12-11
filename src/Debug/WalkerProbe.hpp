@@ -23,6 +23,9 @@ bool RerouteOnly();
 // The normal form: a blocked route is searched for a way round on the navigation grid (src/Movement/NavGrid.*).
 // False in the debugging forms `NWalkerDetour 2` and `4`, which side-step to a single waypoint instead.
 bool GridEnabled();
+// Navmesh-map chain planning (todo 54): on whenever the path check is on, except in debugging form `NWalkerDetour 5`
+// ("everything but the map").
+bool MapEnabled();
 // The collision layer the probe rays are cast as (WorldUtils::Layer); line of sight unless the console changed it.
 uint8_t RayLayer();
 

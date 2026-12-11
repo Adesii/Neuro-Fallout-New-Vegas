@@ -57,6 +57,9 @@ uint16_t PlayerCollisionGroup(PlayerCharacter *player);
 // coordinates; the player's own cell when that one is not loaded.
 TESObjectCELL *CellAt(PlayerCharacter *player, float x, float y);
 
+// The loaded cell at (x, y) in the current interior or the loaded exterior grid; nullptr when that cell is not loaded.
+TESObjectCELL *LoadedCellAt(PlayerCharacter *player, float x, float y);
+
 // Visits the interior the player is in, or every loaded cell of the exterior grid around the player.
 void ForEachLoadedCell(const std::function<void(TESObjectCELL *)> &visit);
 

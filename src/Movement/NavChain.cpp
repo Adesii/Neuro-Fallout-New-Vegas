@@ -189,6 +189,19 @@ std::optional<std::pair<uint32_t, uint32_t>> BlockedCrossing(const std::vector<u
   return std::nullopt;
 }
 
+std::optional<std::pair<uint32_t, uint32_t>> FirstBlockedCrossing(const std::vector<uint32_t> &chain,
+                                                                  const BlockedLinks &blocked) {
+  uint32_t prev = 0;
+  for (uint32_t id : chain) {
+    if (id == 0)
+      continue;
+    if (prev != 0 && id != prev && blocked.Contains(prev, id))
+      return std::pair{prev, id};
+    prev = id;
+  }
+  return std::nullopt;
+}
+
 size_t BlockedRouteNode(const std::vector<Point> &probePath, float clearDistance, size_t routeChosen,
                         size_t routeSize) {
   if (routeSize == 0)

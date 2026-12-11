@@ -182,6 +182,33 @@ TESObjectCELL *CellAt(PlayerCharacter *player, float x, float y) {
   return cell ? cell : own;
 }
 
+TESObjectCELL *LoadedCellAt(PlayerCharacter *player, float x, float y) {
+  auto *tes = TES::GetSingleton();
+  if (!tes)
+    return nullptr;
+  if (tes->currentInterior)
+    return tes->currentInterior;
+  TESObjectCELL *own = player ? player->GetParentCell() : nullptr;
+  TESWorldSpace *world = own ? own->worldSpace : nullptr;
+  if (!world || !world->pCellMap || !tes->gridCellArray || !tes->gridCellArray->pGridCells)
+    return nullptr;
+  const INT32 cellX = static_cast<INT32>(std::floor(x / 4096.0f));
+  const INT32 cellY = static_cast<INT32>(std::floor(y / 4096.0f));
+  const INT32 key = ((cellX & 0xFFFF) << 16) | (cellY & 0xFFFF);
+  TESObjectCELL *cell = nullptr;
+  if (!world->pCellMap->GetAt(key, cell) || !cell)
+    return nullptr;
+  const int dimension = tes->gridCellArray->iDimension;
+  for (int gy = 0; gy < dimension; ++gy) {
+    for (int gx = 0; gx < dimension; ++gx) {
+      auto *gridCell = tes->gridCellArray->GetCell(gx, gy);
+      if (gridCell && gridCell->pCell == cell)
+        return cell;
+    }
+  }
+  return nullptr;
+}
+
 // bhkCharacterController::shapeHeight (0x5F4) and shapeRadius (0x5F8), in Havok units. JIP-LN-NVSE names them
 // (`internal/havok.h`); the vendored JG definition has unnamed words there, so they are read by offset. Read in game
 // on 2026-11-10 (NWalkerProbe, Primm): radius 2.8932 and height 18.2880, which is 20.3 and exactly 128.0 game units,

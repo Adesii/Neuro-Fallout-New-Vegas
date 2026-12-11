@@ -78,6 +78,10 @@ std::optional<std::pair<uint32_t, uint32_t>> BlockedCrossing(const std::vector<u
                                                              size_t blockedNode,
                                                              const std::vector<uint32_t> &engineChain);
 
+// The first crossing between two different non-zero navmeshes in `chain` that is already in `blocked`, or none.
+std::optional<std::pair<uint32_t, uint32_t>> FirstBlockedCrossing(const std::vector<uint32_t> &chain,
+                                                                  const BlockedLinks &blocked);
+
 // Maps a 2D clear distance along `probePath` ([player, routeNodes[routeChosen], ...]) back to the index in
 // `routeNodes` at the start of the blocked segment.
 size_t BlockedRouteNode(const std::vector<Point> &probePath, float clearDistance, size_t routeChosen, size_t routeSize);
@@ -108,6 +112,7 @@ public:
   bool MayReplan() const { return m_plans < kMaxPlans; }
   void NoteReplan() { ++m_plans; }
   int PlansUsed() const { return m_plans; }
+  size_t CurrentIndex() const { return m_index; }
   const std::vector<uint32_t> &Chain() const { return m_chain; }
 
   // Advances or updates the position along the chain for `hereNavmesh`. Being further along the chain than expected

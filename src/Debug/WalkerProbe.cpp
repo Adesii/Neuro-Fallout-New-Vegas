@@ -40,6 +40,7 @@ bool g_detourEnabled = true;
 bool g_requireNavmesh = true;
 bool g_rerouteOnly = false;
 bool g_gridEnabled = true;
+bool g_mapEnabled = true;
 uint8_t g_rayLayer = WorldUtils::Layer::kLineOfSight;
 
 // A point counts as on the navmesh when a triangle lies under it within this height (GetPointNavMesh's zLimit).
@@ -141,6 +142,8 @@ bool RerouteOnly() { return g_rerouteOnly; }
 
 bool GridEnabled() { return g_gridEnabled; }
 
+bool MapEnabled() { return g_detourEnabled && g_mapEnabled; }
+
 uint8_t RayLayer() { return g_rayLayer; }
 
 double NowMicroseconds() {
@@ -199,15 +202,16 @@ std::string DescribeHit(const PathProbe::RayHit &hit) {
 
 // The path check is on from the start. `NWalkerDetour 0` switches it off (the Walker then follows the navmesh route
 // as it did before todo 48), `NWalkerDetour 1` switches it back on in its normal form: a blocked stretch is walked
-// around on the navigation grid, and failing that the pathfinder is told to route around the obstacle. `NWalkerDetour`
-// alone toggles. The other numbers are for debugging: `2` side-steps to one waypoint instead of using the grid, `3`
-// skips both and hands every blocked spot to the pathfinder at once, `4` is `2` without requiring the waypoint to be
-// on the navmesh. An optional second number is the collision layer the rays are cast as (37 line of sight, the
-// default; 30 character controller; see WorldUtils::Layer). Returns the new state. The setting lasts until the game is
-// closed.
+// around on the navigation grid, failing that the pathfinder is told to route around the obstacle, and failing that
+// an alternate chain is planned over the navmesh map (todo 54). `NWalkerDetour` alone toggles. The other numbers are
+// for debugging: `2` side-steps to one waypoint instead of using the grid, `3` skips both and hands every blocked
+// spot to the pathfinder at once, `4` is `2` without requiring the waypoint to be on the navmesh, `5` is everything
+// except navmesh-map chain planning (for comparison with hops alone). An optional second number is the collision layer
+// the rays are cast as (37 line of sight, the default; 30 character controller; see WorldUtils::Layer). Returns the
+// new state. The setting lasts until the game is closed.
 DEFINE_NEURO_COMMAND_PLUGIN(
-    WalkerDetour, "Walker path check: [0 off/1 on/2 side-step/3 reroute only/4 side-step off navmesh] [layer]", false,
-    kParams_TwoOptionalInts);
+    WalkerDetour, "Walker path check: [0 off/1 on/2 side-step/3 reroute only/4 side-step off navmesh/5 no map] [layer]",
+    false, kParams_TwoOptionalInts);
 
 bool Cmd_NWalkerDetour_Execute(COMMAND_ARGS) {
   int mode = -1;
@@ -221,14 +225,16 @@ bool Cmd_NWalkerDetour_Execute(COMMAND_ARGS) {
   } else {
     g_detourEnabled = mode != 0;
     if (mode != 0) {
-      g_gridEnabled = mode == 1;
+      g_gridEnabled = mode == 1 || mode == 5;
       g_rerouteOnly = mode == 3;
       g_requireNavmesh = mode != 4;
+      g_mapEnabled = mode != 5;
     }
   }
   *result = g_detourEnabled ? 1.0 : 0.0;
   const char *form = !g_detourEnabled   ? "off"
                      : g_rerouteOnly    ? "on, reroute only"
+                     : !g_mapEnabled    ? "on, without the navmesh map"
                      : g_gridEnabled    ? "on"
                      : g_requireNavmesh ? "on, side-step instead of the grid"
                                         : "on, side-step instead of the grid, waypoint may be off the navmesh";
@@ -236,9 +242,11 @@ bool Cmd_NWalkerDetour_Execute(COMMAND_ARGS) {
   Console_Print("Walker path check %s; rays cast as layer %d (%s).", form, static_cast<int>(g_rayLayer),
                 WorldUtils::LayerName(g_rayLayer));
   if (g_detourEnabled)
-    Console_Print(g_rerouteOnly   ? "A blocked spot is given to the pathfinder to route around at once (no side-step)."
+    Console_Print(g_rerouteOnly ? "A blocked spot is given to the pathfinder to route around at once (no side-step)."
+                  : !g_mapEnabled
+                      ? "A blocked spot uses the ray grid and rerouting, then hops (navmesh-map chain planning off)."
                   : g_gridEnabled ? "A blocked spot is walked around on the ray grid; failing that the pathfinder "
-                                    "routes around it."
+                                    "routes around it, then the navmesh map plans another way."
                                   : "A blocked spot is side-stepped once; failing that the pathfinder routes around "
                                     "it.");
   if (g_detourEnabled && !WalkerOverlay::Enabled())

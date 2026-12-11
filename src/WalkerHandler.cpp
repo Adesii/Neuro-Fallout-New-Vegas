@@ -7,6 +7,7 @@
 #include "GameObjects.h"
 #include "Gamebryo/NiPoint3.hpp"
 #include "Movement/AimLogic.hpp"
+#include "Movement/NavChain.hpp"
 #include "Movement/NavGrid.hpp"
 #include "Movement/PathProbe.hpp"
 #include "Movement/RouteDebug.hpp"
@@ -22,6 +23,7 @@
 #include "nvse/GameUI.h"
 #include "utils/AimUtils.hpp"
 #include "utils/InputUtils.hpp"
+#include "utils/NavMeshMap.hpp"
 #include "utils/TimeUtils.hpp"
 #include "utils/WorldUtils.hpp"
 #include "utils/math.h"
@@ -290,6 +292,14 @@ struct WalkerState {
   bool hopActive = false;
   NiPoint3 hopPoint = {0.0f, 0.0f, 0.0f};
   bool hopJustArrived = false;
+  // Navmesh-map chain walk (todo 54): planned sequence of navmeshes walked leg by leg when a crossing is blocked.
+  NavChain::Follower chain;
+  bool chainLegValid = false;
+  NiPoint3 chainLegPoint = {0.0f, 0.0f, 0.0f};
+  uint32_t chainLegFrom = 0;
+  uint32_t chainLegTo = 0;
+  bool chainExhausted = false;
+  size_t lastBlockedNode = 0;
   bool routeSnapped = false;       // the last route search found no path to the destination itself, only to the navmesh
                                    // point of the player's cell nearest to it
   bool progressAlongRoute = false; // what the progress stall last measured: the route's length or the straight line
@@ -316,12 +326,15 @@ std::vector<Pathing::AvoidSphere> g_avoid;
 uint32_t g_avoidSpace = 0;
 // What the navigation grid has sampled there. It is forgotten with the blocked spots.
 NavGrid::Grid g_grid;
+// Navmesh crossings found blocked in this interior or worldspace (todo 54). Forgotten with the blocked spots.
+NavChain::BlockedLinks g_blockedLinks;
 
 void ForgetSpace() {
   g_state.gridSearch.Reset(); // it points into the grid
   g_grid.Clear();
   g_blocks.Reset();
   g_avoid.clear();
+  g_blockedLinks.Clear();
 }
 
 // Debug mode (todo 43): what the last route search steered by and where the player went. Kept apart from WalkerState
@@ -420,6 +433,12 @@ void ResetRouteState() {
   g_state.hopSearch = {};
   g_state.hopActive = false;
   g_state.hopJustArrived = false;
+  g_state.chain.Reset();
+  g_state.chainLegValid = false;
+  g_state.chainLegFrom = 0;
+  g_state.chainLegTo = 0;
+  g_state.chainExhausted = false;
+  g_state.lastBlockedNode = 0;
   g_state.routeSnapped = false;
   g_state.progressAlongRoute = false;
   g_state.gridSearch.Reset();
@@ -506,20 +525,28 @@ TESObjectCELL *GetNavigationCell(PlayerCharacter *player) {
   return cell ? cell : player->GetParentCell();
 }
 
+void EndDetour(PathProbe::DetourTracker::End why);
+bool PlanChain(PlayerCharacter *player, TESObjectREFR *target, uint32_t blockedFrom, uint32_t blockedTo,
+               const char *reason);
+
 // The first path node past the waypoint-reached radius, so a node the player is already standing on does not become
 // the steering target (and force a repath every frame). The last node when every one is that close.
 // `debug` (debug mode only) receives the nodes and the chosen index. `keepRoute` stores them as the walk's route for
 // the raycast path check; the Wander step's reachability tests leave it false.
 bool BuildPathPoint(PlayerCharacter *player, const NiPoint3 &destination, PathPoint3 &pathPoint,
-                    RouteDebug::Route *debug = nullptr, bool keepRoute = false) {
+                    RouteDebug::Route *debug = nullptr, bool keepRoute = false,
+                    TESObjectCELL *destinationCell = nullptr) {
   g_state.waypointMarker->pos = destination;
-  // A hop leads into another cell, and the path request is given the destination's cell. (For every other
-  // destination the marker keeps the player's cell, as it always has.)
-  if (g_state.hopActive)
+  // A hop or a navmesh-chain leg leads into another cell, and the path request is given the destination's cell.
+  if (destinationCell) {
+    g_state.waypointMarker->parentCell = destinationCell;
+  } else if (g_state.hopActive || (g_state.chain.Active() && g_state.chainLegValid)) {
     if (auto *cell = WorldUtils::CellAt(player, destination.x, destination.y))
       g_state.waypointMarker->parentCell = cell;
+  }
   Pathing::PathResult path;
   const bool built = Pathing::BuildPath(player, g_state.waypointMarker, path, g_avoid.empty() ? nullptr : &g_avoid);
+  g_state.waypointMarker->parentCell = player->GetParentCell();
   if (keepRoute && WalkerOverlay::Logs(WalkerOverlay::LogLevel::Routes)) {
     if (!path.chain.empty()) {
       std::vector<RouteDebug::ChainNode> chain;
@@ -576,7 +603,8 @@ bool BuildPathPoint(PlayerCharacter *player, const NiPoint3 &destination, PathPo
 }
 
 // `debug` (debug mode only) records how the point was found. The two fallbacks are logged once per route either way.
-PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &destination, RouteDebug::Route *debug) {
+PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &destination, RouteDebug::Route *debug,
+                                  bool allowChainReplan = true) {
   using RouteDebug::Mode;
   g_state.routeNodes.clear(); // stays empty unless a path is found: the check then sweeps the straight line
   g_state.routeNodeNavmesh.clear();
@@ -584,17 +612,40 @@ PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &desti
   g_state.routeChosen = 0;
   g_state.routeLength = -1.0f;
   g_state.routeSnapped = false;
-  if (Distance3D(player->GetPos(), destination) < kInteractionDistance) {
+  NiPoint3 effectiveDestination = destination;
+  if (Distance3D(player->GetPos(), effectiveDestination) < kInteractionDistance) {
     if (debug)
       debug->mode = Mode::Close;
-    return {destination.x, destination.y, destination.z};
+    return {effectiveDestination.x, effectiveDestination.y, effectiveDestination.z};
   }
 
   PathPoint3 pathPoint;
-  if (BuildPathPoint(player, destination, pathPoint, debug, true)) {
+  if (BuildPathPoint(player, effectiveDestination, pathPoint, debug, true)) {
     if (debug)
       debug->mode = Mode::Path;
     return pathPoint;
+  }
+
+  // While following a navmesh chain, a failed leg path request blocks that crossing and replans (todo 54, stage 4).
+  if (allowChainReplan && g_state.chain.Active() && g_state.chainLegValid) {
+    auto *target = LookupReference(g_state.command.targetFormId);
+    while (g_state.chain.Active() && g_state.chainLegValid) {
+      if (!PlanChain(player, target, g_state.chainLegFrom, g_state.chainLegTo, "leg path request failed")) {
+        g_state.chainExhausted = true;
+        break;
+      }
+      effectiveDestination = g_state.chainLegPoint;
+      if (Distance3D(player->GetPos(), effectiveDestination) < kInteractionDistance) {
+        if (debug)
+          debug->mode = Mode::Close;
+        return {effectiveDestination.x, effectiveDestination.y, effectiveDestination.z};
+      }
+      if (BuildPathPoint(player, effectiveDestination, pathPoint, debug, true)) {
+        if (debug)
+          debug->mode = Mode::Path;
+        return pathPoint;
+      }
+    }
   }
 
   auto *cell = GetNavigationCell(player);
@@ -602,7 +653,7 @@ PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &desti
   NiPoint3 onNavmesh = {0.0f, 0.0f, 0.0f};
   if (cell) {
     NiPoint4 closest = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
-    Pathing::GetClosestNavMeshTriangle(cell, destination, false, 0.0f, closest);
+    Pathing::GetClosestNavMeshTriangle(cell, effectiveDestination, false, 0.0f, closest);
     if (closest.x != FLT_MAX) {
       snapped = true;
       onNavmesh = {closest.x, closest.y, closest.z};
@@ -633,15 +684,208 @@ PathPoint3 ResolveNavigationPoint(PlayerCharacter *player, const NiPoint3 &desti
     if (snapped)
       _WARNING("Walker found no path to %s, nor to the closest navmesh point (%.0f, %.0f, %.0f); steering in a "
                "straight line at (%.0f, %.0f, %.0f)",
-               g_state.command.description.c_str(), onNavmesh.x, onNavmesh.y, onNavmesh.z, destination.x, destination.y,
-               destination.z);
+               g_state.command.description.c_str(), onNavmesh.x, onNavmesh.y, onNavmesh.z, effectiveDestination.x,
+               effectiveDestination.y, effectiveDestination.z);
     else
       _WARNING("Walker found no path to %s and no navmesh near it%s; steering in a straight line at (%.0f, %.0f, "
                "%.0f)",
-               g_state.command.description.c_str(), cell ? "" : " (no navigation cell)", destination.x, destination.y,
-               destination.z);
+               g_state.command.description.c_str(), cell ? "" : " (no navigation cell)", effectiveDestination.x,
+               effectiveDestination.y, effectiveDestination.z);
   }
-  return {destination.x, destination.y, destination.z};
+  return {effectiveDestination.x, effectiveDestination.y, effectiveDestination.z};
+}
+
+// --- Navmesh-map chain planning (todo 54) ---------------------------------------------------------------------
+
+uint32_t ResolvePlayerNavmesh(PlayerCharacter *player) {
+  TESObjectCELL *cell = player ? player->GetParentCell() : nullptr;
+  return cell ? NavMeshMap::NavmeshAt(player->GetPos(), cell, cell->worldSpace) : 0;
+}
+
+uint32_t ResolveTargetNavmesh(PlayerCharacter *player, TESObjectREFR *target) {
+  if (!player || !target)
+    return 0;
+  const NiPoint3 goal = target->GetPos();
+  TESObjectCELL *playerCell = player->GetParentCell();
+  TESObjectCELL *targetCell = target->parentCell;
+  TESWorldSpace *world =
+      targetCell && targetCell->worldSpace ? targetCell->worldSpace : (playerCell ? playerCell->worldSpace : nullptr);
+  uint32_t id = NavMeshMap::NavmeshAt(goal, targetCell, world);
+  if (id)
+    return id;
+  if (auto *loaded = WorldUtils::LoadedCellAt(player, goal.x, goal.y)) {
+    NiPoint4 closest = {FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
+    Pathing::GetClosestNavMeshTriangle(loaded, goal, false, 0.0f, closest);
+    if (closest.x != FLT_MAX) {
+      id = NavMeshMap::NavmeshAt({closest.x, closest.y, closest.z}, loaded, world);
+      if (id)
+        return id;
+    }
+  }
+  NiPoint3 approx = {};
+  NavMeshMap::NearestInfoLocation(goal, targetCell, world, approx, &id);
+  return id;
+}
+
+bool ComputeLegPoint(const NavChain::Follower::Step &step, const NiPoint3 &targetPos, NiPoint3 &out) {
+  if (step.status != NavChain::Follower::Status::Leg || !step.current || !step.next)
+    return false;
+  NiPoint3 aim = targetPos;
+  if (step.following != 0) {
+    NiPoint3 onward = {};
+    if (NavMeshMap::CrossingPoint(step.next, step.following, targetPos, onward)) {
+      aim = onward;
+    } else {
+      NavChain::Point pos;
+      if (NavMeshMap::EngineGraph().Position(step.following, pos))
+        aim = {pos.x, pos.y, pos.z};
+    }
+  }
+  return NavMeshMap::CrossingPoint(step.current, step.next, aim, out);
+}
+
+bool PlanChain(PlayerCharacter *player, TESObjectREFR *target, uint32_t blockedFrom, uint32_t blockedTo,
+               const char *reason) {
+  if (!WalkerProbe::MapEnabled() || !player || !target)
+    return false;
+  if (blockedFrom != 0 && blockedTo != 0)
+    g_blockedLinks.Add(blockedFrom, blockedTo);
+
+  const uint32_t hereId = ResolvePlayerNavmesh(player);
+  const uint32_t targetId = ResolveTargetNavmesh(player, target);
+  if (!hereId || !targetId || hereId == targetId) {
+    g_state.chain.ClearChain();
+    g_state.chainLegValid = false;
+    return false;
+  }
+
+  const NiPoint3 here = player->GetPos();
+  const NiPoint3 goal = target->GetPos();
+  NavMeshMap::EngineGraph graph;
+
+  while (g_state.chain.MayReplan()) {
+    g_state.chain.NoteReplan();
+    const NavChain::Result plan =
+        NavChain::Search(graph, hereId, {here.x, here.y, here.z}, targetId, {goal.x, goal.y, goal.z}, g_blockedLinks);
+    if (!plan.found || plan.chain.size() < 2) {
+      if (blockedFrom && blockedTo)
+        _MESSAGE("Walker map: the crossing from %08X to %08X is blocked; no other way to %s (%d navmeshes expanded)",
+                 static_cast<unsigned>(blockedFrom), static_cast<unsigned>(blockedTo),
+                 g_state.command.description.c_str(), plan.expanded);
+      else
+        _MESSAGE("Walker map: no chain from %08X to %08X for %s (%s; %d navmeshes expanded)",
+                 static_cast<unsigned>(hereId), static_cast<unsigned>(targetId), g_state.command.description.c_str(),
+                 reason, plan.expanded);
+      g_state.chain.ClearChain();
+      g_state.chainLegValid = false;
+      return false;
+    }
+
+    const NavChain::Follower::Step firstStep = {NavChain::Follower::Status::Leg, plan.chain[0], plan.chain[1],
+                                                plan.chain.size() > 2 ? plan.chain[2] : 0u};
+    NiPoint3 legPoint = {};
+    if (!ComputeLegPoint(firstStep, goal, legPoint)) {
+      g_blockedLinks.Add(firstStep.current, firstStep.next);
+      continue;
+    }
+
+    g_state.chain.Begin(plan.chain);
+    g_state.chainLegValid = true;
+    g_state.chainLegPoint = legPoint;
+    g_state.chainLegFrom = firstStep.current;
+    g_state.chainLegTo = firstStep.next;
+    g_state.chainExhausted = false;
+    EndDetour(PathProbe::DetourTracker::End::Abandoned);
+    g_state.hopActive = false;
+    g_state.hopSearch = {};
+    g_state.reroute.active = false;
+    g_state.rerouteCount = 0;
+    g_state.navigationValid = false;
+    g_state.progress.Reset();
+    const std::string text = NavChain::FormatChain(plan.chain);
+    if (blockedFrom && blockedTo)
+      _MESSAGE("Walker map: the crossing from %08X to %08X is blocked; another way over %zu navmeshes: %s",
+               static_cast<unsigned>(blockedFrom), static_cast<unsigned>(blockedTo), plan.chain.size(), text.c_str());
+    else
+      _MESSAGE("Walker map: planning another way (%s) over %zu navmeshes: %s", reason, plan.chain.size(), text.c_str());
+    return true;
+  }
+
+  g_state.chain.ClearChain();
+  g_state.chainLegValid = false;
+  return false;
+}
+
+void UpdateChainBeforeSearch(PlayerCharacter *player, TESObjectREFR *target) {
+  if (!g_state.chain.Active() || g_state.recovery.hasDetour)
+    return;
+  if (!WalkerProbe::MapEnabled()) {
+    g_state.chain.ClearChain();
+    g_state.chainLegValid = false;
+    return;
+  }
+  const uint32_t hereId = ResolvePlayerNavmesh(player);
+  if (!hereId)
+    return; // momentarily off a navmesh triangle: keep heading for the current leg
+
+  const size_t prevIndex = g_state.chain.CurrentIndex();
+  const NavChain::Follower::Step step = g_state.chain.Update(hereId);
+  if (step.status == NavChain::Follower::Status::Arrived) {
+    _MESSAGE("Walker map: reached target navmesh %08X; heading directly for %s", static_cast<unsigned>(hereId),
+             g_state.command.description.c_str());
+    g_state.chain.ClearChain();
+    g_state.chainLegValid = false;
+    g_state.progress.Reset();
+    return;
+  }
+  if (step.status == NavChain::Follower::Status::Lost) {
+    _MESSAGE("Walker map: stepped onto navmesh %08X outside the chain; replanning", static_cast<unsigned>(hereId));
+    if (!PlanChain(player, target, 0, 0, "off chain")) {
+      g_state.chain.ClearChain();
+      g_state.chainLegValid = false;
+    }
+    return;
+  }
+
+  if (!g_state.chainLegValid || g_state.chainLegFrom != step.current || g_state.chainLegTo != step.next) {
+    NiPoint3 legPoint = {};
+    if (ComputeLegPoint(step, target->GetPos(), legPoint)) {
+      g_state.chainLegValid = true;
+      g_state.chainLegPoint = legPoint;
+      g_state.chainLegFrom = step.current;
+      g_state.chainLegTo = step.next;
+      if (g_state.chain.CurrentIndex() > prevIndex)
+        g_state.progress.Reset();
+      _MESSAGE("Walker map: leg %08X -> %08X via (%.0f, %.0f, %.0f)", static_cast<unsigned>(step.current),
+               static_cast<unsigned>(step.next), legPoint.x, legPoint.y, legPoint.z);
+    } else if (!PlanChain(player, target, step.current, step.next, "no walkable border triangles")) {
+      g_state.chain.ClearChain();
+      g_state.chainLegValid = false;
+      g_state.chainExhausted = true;
+    }
+  }
+}
+
+bool TryChainFallback(PlayerCharacter *player, const char *reason) {
+  if (!WalkerProbe::MapEnabled())
+    return false;
+  auto *target = LookupReference(g_state.command.targetFormId);
+  if (!target)
+    return false;
+  uint32_t blockedFrom = 0;
+  uint32_t blockedTo = 0;
+  if (g_state.chain.Active() && g_state.chainLegValid) {
+    blockedFrom = g_state.chainLegFrom;
+    blockedTo = g_state.chainLegTo;
+  } else {
+    const auto crossing =
+        NavChain::BlockedCrossing(g_state.routeNodeNavmesh, g_state.lastBlockedNode, g_state.routeEngineChain);
+    if (!crossing)
+      return false;
+    blockedFrom = crossing->first;
+    blockedTo = crossing->second;
+  }
+  return PlanChain(player, target, blockedFrom, blockedTo, reason);
 }
 
 // Debug mode: fills in where the search ran from and for, logs the route when it differs from the last one logged,
@@ -679,13 +923,22 @@ void RecordRoute(PlayerCharacter *player, TESObjectREFR *target, const NiPoint3 
   g_debug.view.hasRoute = true;
 }
 
-// Where the walk is heading: the target, or the place of a hop on the way to it.
-NiPoint3 WalkDestination(TESObjectREFR *target) { return g_state.hopActive ? g_state.hopPoint : target->GetPos(); }
+// Where the walk is heading: the active chain leg, the place of a hop, or the target.
+NiPoint3 WalkDestination(TESObjectREFR *target) {
+  if (g_state.chain.Active() && g_state.chainLegValid)
+    return g_state.chainLegPoint;
+  return g_state.hopActive ? g_state.hopPoint : target->GetPos();
+}
 
-// Steers at the target (or the place of a hop), or at the Wander spot while a Wander recovery step is running.
+// Steers at the target (or the active chain leg / hop), or at the Wander spot while a Wander recovery step is running.
 PathPoint3 GetNavigationPoint(PlayerCharacter *player, TESObjectREFR *target, float deltaTime) {
-  const NiPoint3 destination = g_state.recovery.hasDetour ? g_state.recovery.detour : WalkDestination(target);
   const NiPoint3 playerPosition = player->GetPos();
+  if (g_state.chain.Active() && !g_state.recovery.hasDetour &&
+      (!g_state.navigationValid || g_state.navigationAge + deltaTime >= kRepathInterval ||
+       (g_state.chainLegValid && Distance3D(playerPosition, g_state.chainLegPoint) < kInteractionDistance))) {
+    UpdateChainBeforeSearch(player, target);
+  }
+  NiPoint3 destination = g_state.recovery.hasDetour ? g_state.recovery.detour : WalkDestination(target);
   if (Distance3D(playerPosition, destination) < kInteractionDistance) {
     g_state.navigationValid = false;
     g_state.routeNodes.clear();
@@ -708,6 +961,21 @@ PathPoint3 GetNavigationPoint(PlayerCharacter *player, TESObjectREFR *target, fl
     RouteDebug::Route route;
     RouteDebug::Route *debug = WalkerOverlay::Enabled() ? &route : nullptr;
     g_state.navigationPoint = ResolveNavigationPoint(player, destination, debug);
+    // If the engine's route already crosses a link learned blocked in this space, start on the alternate chain at
+    // once (so a second walk without loading does not walk back into the same blockage).
+    if (!g_state.chain.Active() && !g_state.hopActive && !g_state.recovery.hasDetour && !g_state.reroute.active &&
+        WalkerProbe::MapEnabled() && g_blockedLinks.Size() > 0 && !g_state.routeEngineChain.empty()) {
+      if (const auto hit = NavChain::FirstBlockedCrossing(g_state.routeEngineChain, g_blockedLinks)) {
+        if (PlanChain(player, target, hit->first, hit->second, "avoiding known blocked crossing")) {
+          destination = WalkDestination(target);
+          if (debug)
+            route = {};
+          g_state.navigationPoint = ResolveNavigationPoint(player, destination, debug);
+        }
+      }
+    }
+    if (g_state.chain.Active() && g_state.chainLegValid)
+      destination = g_state.chainLegPoint;
     g_state.navigationDestination = destination;
     g_state.navigationAge = 0.0f;
     g_state.navigationValid = true;
@@ -1027,7 +1295,7 @@ bool StepReroute(PlayerCharacter *player, const NiPoint3 &playerPosition, const 
   using PathProbe::Blocker;
   Reroute &reroute = g_state.reroute;
   for (int step = 0; step < kRerouteTriesPerFrame && reroute.active; ++step) {
-    g_state.navigationPoint = ResolveNavigationPoint(player, destination, nullptr);
+    g_state.navigationPoint = ResolveNavigationPoint(player, destination, nullptr, false);
     g_state.navigationDestination = destination;
     g_state.navigationAge = 0.0f;
     g_state.navigationValid = true;
@@ -1038,7 +1306,11 @@ bool StepReroute(PlayerCharacter *player, const NiPoint3 &playerPosition, const 
     if (WalkerOverlay::Enabled())
       g_debug.view.probe.rays = std::move(trace.rays);
     const bool blocked = RouteBlocked(ahead, path);
-    if (reroute.repeats >= kRerouteMaxRepeats || (blocked && g_state.routeNodes.empty())) {
+    if (blocked && !g_state.routeNodeNavmesh.empty())
+      g_state.lastBlockedNode =
+          NavChain::BlockedRouteNode(path, ahead.clearDistance, g_state.routeChosen, g_state.routeNodeNavmesh.size());
+    if (reroute.repeats >= kRerouteMaxRepeats || (blocked && g_state.routeNodes.empty()) ||
+        (g_state.chain.Active() && g_state.routeNodes.empty())) {
       // It was asked at this place several times already and she is still here (whatever it answered did not get
       // her past, or the check and this loop disagree about what blocks), or there is nothing to ask: the pathfinder
       // has no route at all and the straight line she steers along is blocked. Give up rather than go round in
@@ -1048,6 +1320,8 @@ bool StepReroute(PlayerCharacter *player, const NiPoint3 &playerPosition, const 
                                           : "asked here repeatedly without getting past");
       const std::string blocker = reroute.blocker;
       reroute.active = false;
+      if (TryChainFallback(player, "the pathfinder has no way from here in what is loaded"))
+        return true;
       if (StartHopSearch(player, blocker, "the pathfinder has no way from here in what is loaded"))
         return true;
       FinishFailed(player, WalkerLogic::FailureReason::Blocked, blocker);
@@ -1087,6 +1361,8 @@ bool StepReroute(PlayerCharacter *player, const NiPoint3 &playerPosition, const 
                WalkerProbe::DescribeHit(ahead.hit).c_str());
       const std::string blocker = reroute.blocker;
       reroute.active = false;
+      if (TryChainFallback(player, "the pathfinder has no other way in what is loaded"))
+        return true;
       if (StartHopSearch(player, blocker, "the pathfinder has no other way in what is loaded"))
         return true;
       FinishFailed(player, WalkerLogic::FailureReason::Blocked, blocker);
@@ -1200,7 +1476,17 @@ void UpdateDetour(PlayerCharacter *player, TESObjectREFR *target, const NiPoint3
   tracker.Update(deltaTime, remaining);
   if (!WalkerProbe::DetourEnabled()) {
     EndDetour(DetourTracker::End::Abandoned);
+    if (g_state.chain.Active()) {
+      g_state.chain.ClearChain();
+      g_state.chainLegValid = false;
+      g_state.navigationValid = false;
+    }
     return;
+  }
+  if (!WalkerProbe::MapEnabled() && g_state.chain.Active()) {
+    g_state.chain.ClearChain();
+    g_state.chainLegValid = false;
+    g_state.navigationValid = false;
   }
 
   const PathProbe::Point3 here = ToDebugPoint(playerPosition);
@@ -1689,6 +1975,11 @@ void Process() {
     const bool hopActive = g_state.hopActive;
     const NiPoint3 hopPoint = g_state.hopPoint;
     const bool hopJustArrived = g_state.hopJustArrived;
+    const NavChain::Follower chain = g_state.chain;
+    const bool chainLegValid = g_state.chainLegValid;
+    const NiPoint3 chainLegPoint = g_state.chainLegPoint;
+    const uint32_t chainLegFrom = g_state.chainLegFrom;
+    const uint32_t chainLegTo = g_state.chainLegTo;
     ReleaseMovementKeys();
     ResetRouteState();
     g_state.trackedTarget = target;
@@ -1701,6 +1992,11 @@ void Process() {
       g_state.hopActive = hopActive;
       g_state.hopPoint = hopPoint;
       g_state.hopJustArrived = hopJustArrived;
+      g_state.chain = chain; // a navmesh chain crosses cells by design
+      g_state.chainLegValid = chainLegValid;
+      g_state.chainLegPoint = chainLegPoint;
+      g_state.chainLegFrom = chainLegFrom;
+      g_state.chainLegTo = chainLegTo;
     } else if (changedCell) {
       g_state.stuck.StartGrace(kCellChangeGrace); // positions jump and the world is still streaming in
       ResetDebugCapture();                        // the old route and trail are in another place
@@ -1751,6 +2047,13 @@ void Process() {
              g_state.hopPoint.y, g_state.hopPoint.z, Units::ToMeters(distance), g_state.command.description.c_str());
   }
   PathPoint3 navigationPoint = GetNavigationPoint(player, target, deltaTime);
+  if (g_state.chainExhausted) {
+    g_state.chainExhausted = false;
+    if (!StartHopSearch(player, std::string(), "no alternate chain over the navmesh map")) {
+      FinishFailed(player, WalkerLogic::FailureReason::Blocked);
+      return;
+    }
+  }
   if (g_state.hopJustArrived && g_state.routeRefreshed) {
     g_state.hopJustArrived = false;
     // Still no path to the target itself, and the navmesh point of this cell nearest to it is where she stands: the
@@ -1778,9 +2081,10 @@ void Process() {
     navigationPoint = {waypoint.x, waypoint.y, waypoint.z};
   }
 
-  // Progress is the straight distance to the target, except once the pathfinder has been sent round a blocked spot:
-  // that way can lead away from the target for a long time, so the length of its route counts instead.
-  const bool alongRoute = (!g_avoid.empty() || g_state.hopActive) && g_state.routeLength >= 0.0f;
+  // Progress is the straight distance to the target, except once the pathfinder has been sent round a blocked spot
+  // or along a hop/chain: that way can lead away from the target for a long time, so the route length counts instead.
+  const bool alongRoute =
+      (!g_avoid.empty() || g_state.hopActive || g_state.chain.Active()) && g_state.routeLength >= 0.0f;
   const float progressDistance = alongRoute ? g_state.routeLength : distance;
   if (alongRoute != g_state.progressAlongRoute) {
     g_state.progressAlongRoute = alongRoute; // the two measures cannot be compared: start over

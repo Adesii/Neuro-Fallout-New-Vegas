@@ -277,3 +277,20 @@ TEST("nav chain: format chain joins uppercase 8-digit hex form ids") {
   CHECK_EQ(FormatChain({0x00177B22u, 0x00177B23u}), std::string("00177B22 > 00177B23"));
   CHECK_EQ(FormatChain({}), std::string(""));
 }
+
+TEST("nav chain: first blocked crossing finds known blocked pair in an engine chain") {
+  BlockedLinks blocked;
+  blocked.Add(0x22, 0x31);
+  const auto hit = FirstBlockedCrossing({0x22, 0x22, 0x31, 0x2D}, blocked);
+  REQUIRE(hit.has_value());
+  CHECK_EQ(hit->first, 0x22u);
+  CHECK_EQ(hit->second, 0x31u);
+
+  // Skips zeros and finds reverse direction too.
+  const auto rev = FirstBlockedCrossing({0x2D, 0x31, 0u, 0x22}, blocked);
+  REQUIRE(rev.has_value());
+  CHECK_EQ(rev->first, 0x31u);
+  CHECK_EQ(rev->second, 0x22u);
+
+  CHECK(!FirstBlockedCrossing({0x22, 0x23, 0x33, 0x2D}, blocked).has_value());
+}
