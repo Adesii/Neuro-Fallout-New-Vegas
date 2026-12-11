@@ -13,7 +13,6 @@ class StatusReminder {
 public:
   static constexpr float kFirstInterval = 7.0f;   // seconds of uninterrupted busy/blocked state before first reminder
   static constexpr float kRepeatInterval = 10.0f; // seconds between repeat reminders for the same ongoing state
-  static constexpr float kMinGap = 5.0f;          // never two reminders closer than this
 
   void Reset();
   // Postpones the next reminder without forgetting the current state (used on outgoing context, forces, and actions).
@@ -23,7 +22,6 @@ public:
 private:
   std::string m_status;
   float m_elapsed = 0.0f;
-  float m_sinceLastReminder = kMinGap;
   bool m_sentForStatus = false;
 };
 

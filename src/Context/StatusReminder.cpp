@@ -18,7 +18,6 @@ std::string_view TrimAsciiWhitespace(std::string_view text) {
 void StatusReminder::Reset() {
   m_status.clear();
   m_elapsed = 0.0f;
-  m_sinceLastReminder = kMinGap;
   m_sentForStatus = false;
 }
 
@@ -26,7 +25,6 @@ void StatusReminder::NotifyActivity() { m_elapsed = 0.0f; }
 
 std::optional<std::string> StatusReminder::Update(float dt, std::string_view status) {
   dt = std::max(0.0f, dt);
-  m_sinceLastReminder += dt;
 
   const std::string_view trimmed = TrimAsciiWhitespace(status);
   if (trimmed.empty()) {
@@ -44,10 +42,9 @@ std::optional<std::string> StatusReminder::Update(float dt, std::string_view sta
 
   m_elapsed += dt;
   const float target = m_sentForStatus ? kRepeatInterval : kFirstInterval;
-  if (m_elapsed >= target && m_sinceLastReminder >= kMinGap) {
+  if (m_elapsed >= target) {
     m_sentForStatus = true;
     m_elapsed = 0.0f;
-    m_sinceLastReminder = 0.0f;
     return "## Status\n" + m_status;
   }
   return std::nullopt;

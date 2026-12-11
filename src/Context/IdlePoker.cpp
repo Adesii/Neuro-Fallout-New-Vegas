@@ -19,9 +19,9 @@ constexpr const char *kPhrases[] = {
 
 // Draft screen-specific poke phrases for designer review: state + nudge only, no action names, IDs, or backticks.
 constexpr const char *kContainerPhrases[] = {
-    "You are still inside <name>. Take what you want or close it.",
-    "The <name> container menu is still open, not gameplay. Decide what to do here or close it.",
-    "Still looking through <name>? Take or stow what you need, or close it.",
+    "You are still inside the <name>. Take what you want or close it.",
+    "The <name> menu is still open, not gameplay. Decide what to do here or close it.",
+    "Still looking through the <name>? Take or stow what you need, or close it.",
     "You are still in the <name> menu. Finish up or close it to return to gameplay.",
 };
 
@@ -130,6 +130,8 @@ PokeOutput IdlePoker::Update(const PokeInput &input) {
   m_sinceLastPoke += input.dt;
   if (input.screenKind != m_lastScreenKind) {
     m_hasLastPhrase = false;
+    m_repeats = 0;
+    m_threshold = NextThreshold();
     m_lastScreenKind = input.screenKind;
   }
   if (input.neuroActed) {
@@ -190,7 +192,7 @@ std::string IdlePoker::FormatPoke(std::size_t index, const WaitingScreen &screen
   case WaitingScreen::Kind::None:
     return kPhrases[wrapped];
   case WaitingScreen::Kind::Container:
-    return FormatWithScreenName(kContainerPhrases[wrapped], screen.name, "the container");
+    return FormatWithScreenName(kContainerPhrases[wrapped], screen.name, "container");
   case WaitingScreen::Kind::PipBoyInventory:
     return kPipBoyInventoryPhrases[wrapped];
   case WaitingScreen::Kind::Menu:

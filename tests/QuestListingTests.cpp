@@ -219,7 +219,7 @@ TEST("quest listing: main story precedes higher-priority side and DLC quests whi
   // Unsorted input; main story has the lowest quest priority (10) yet still sorts first.
   const std::vector<Row> rows{
       makeRow("HonestHearts.esm", "NVDLC02MQ01", 20, 0x02001000, "Arrival at Zion", "Follow Chalk", 1, "Zion"),
-      makeRow("FalloutNV.esm", "VMS16", 80, 0x00100001, "My Kind of Town", "Find a sheriff", 2, "Primm"),
+      makeRow("FalloutNV.esm", "VMS16", 80, 0x00100001, "Ghost Town Gunfight", "Talk to Sunny", 2, "Goodsprings"),
       makeRow("FalloutNV.esm", "VMQ01", 10, 0x00100002, "They Went That-a-Way", "Check Novac", 3, "Novac"),
       makeRow("DeadMoney.esm", "NVDLC01MQ01", 60, 0x01001000, "Find the Collar", "Enter the villa", 4, "Villa"),
       makeRow("FalloutNV.esm", "VCG02", 40, 0x00100003, "Back in the Saddle", "Meet Sunny", 5, "Goodsprings"),
@@ -228,7 +228,7 @@ TEST("quest listing: main story precedes higher-priority side and DLC quests whi
   CHECK_EQ(BuildQuestListing(std::nullopt, rows),
            std::string("## Current quest objectives"
                        "\n\n### They Went That-a-Way (main story)\n- `3` - Check Novac - Novac"
-                       "\n\n### My Kind of Town (side quest)\n- `2` - Find a sheriff - Primm"
+                       "\n\n### Ghost Town Gunfight (side quest)\n- `2` - Talk to Sunny - Goodsprings"
                        "\n\n### Find the Collar (DLC: Dead Money)\n- `4` - Enter the villa - Villa"
                        "\n\n### Back in the Saddle (side quest)\n- `5` - Meet Sunny - Goodsprings"
                        "\n\n### Arrival at Zion (DLC: Honest Hearts)\n- `1` - Follow Chalk - Zion"));

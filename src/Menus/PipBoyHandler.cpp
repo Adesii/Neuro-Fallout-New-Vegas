@@ -185,7 +185,7 @@ bool Process() {
   if (g_actions.Empty())
     g_actions.Add(std::make_unique<Actions::PipBoy::ClosePipBoyAction>());
   const auto tab = CurrentTab();
-  if (!open || !tab || *tab == Tab::Items || IsTransitioning() || !IsActiveWith(*tab, tab)) {
+  if (!open || !tab || *tab == Tab::Items || !IsActiveWith(*tab, tab)) {
     g_announcedTab.reset();
   } else if ((*tab == Tab::Stats || *tab == Tab::Data) && !IsExecuting() && g_announcedTab != tab) {
     if (NeuroSDK::SendContext(Context::FormatPipBoyTabOpened(*tab == Tab::Stats ? "Stats" : "Data").c_str(), false))

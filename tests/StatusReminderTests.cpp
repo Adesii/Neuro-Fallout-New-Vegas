@@ -128,7 +128,7 @@ TEST("status reminder: leaving busy state and re-entering resets timer to first 
   CHECK_EQ(reentered[0], "## Status\n" + status);
 }
 
-TEST("status reminder: minimum gap holds across rapid status flips and repeated transitions") {
+TEST("status reminder: rapid status flips never fire faster than the first interval") {
   StatusReminder reminder;
   for (int i = 0; i < 10; ++i) {
     CHECK(RunFor(reminder, 2.0f, i % 2 == 0 ? "In combat." : "Walking toward Door.").empty());
@@ -136,7 +136,7 @@ TEST("status reminder: minimum gap holds across rapid status flips and repeated 
 
   std::vector<float> times;
   float now = 0.0f;
-  // First reminder fires at 7 s, then status flips after 0.25 s; next reminder still waits >= kMinGap.
+  // First reminder fires at 7 s, then status flips after 0.25 s; next reminder waits a full kFirstInterval (7 s).
   const auto initial = RunFor(reminder, 7.0f, "Opening VATS.", &times, &now);
   REQUIRE(initial.size() == 1);
   CHECK(RunFor(reminder, 0.25f, "Opening VATS.", &times, &now).empty());
@@ -147,7 +147,7 @@ TEST("status reminder: minimum gap holds across rapid status flips and repeated 
 
   REQUIRE(times.size() == 3);
   for (size_t i = 1; i < times.size(); ++i)
-    CHECK(times[i] - times[i - 1] >= StatusReminder::kMinGap - 0.01f);
+    CHECK(times[i] - times[i - 1] >= StatusReminder::kFirstInterval - 0.01f);
 }
 
 TEST("status reminder: Reset clears status and timers cleanly and negative dt is clamped") {

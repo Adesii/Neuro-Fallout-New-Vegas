@@ -304,6 +304,7 @@ void NeuroSDK::ProcessIdlePoke(float dt, bool menuBlocksGameplay, bool neuroActe
       logState = "suppressed top=" + std::to_string(Interface::GetTopMenuID()) +
                  " awaits=" + std::to_string(menuAwaitsNeuro ? 1 : 0) +
                  " ready=" + std::to_string(GameplayHandler::IsReady() ? 1 : 0) +
+                 " dead=" + std::to_string((!player || player->GetDead()) ? 1 : 0) +
                  " loading=" + std::to_string(loading ? 1 : 0) +
                  " pipExec=" + std::to_string(Menus::PipBoyHandler::IsExecuting() ? 1 : 0) +
                  " vats=" + std::to_string(Menus::VatsHandler::IsActive() ? 1 : 0) +
@@ -430,10 +431,7 @@ bool NeuroSDK::RegisterActions(const std::vector<Actions::Definition> &definitio
   neurosdk_message_t message{};
   message.kind = NeuroSDK_MessageKind_ActionsRegister;
   message.value.actions_register = {.actions = actions.data(), .actions_len = static_cast<int>(actions.size())};
-  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
-  if (sent)
-    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
-  return sent;
+  return NeuroSDK::GetSingleton().SendSDKMessage(message);
 }
 
 bool NeuroSDK::UnregisterActions(const std::vector<std::string> &names) {
@@ -451,10 +449,7 @@ bool NeuroSDK::UnregisterActions(const std::vector<std::string> &names) {
   message.kind = NeuroSDK_MessageKind_ActionsUnregister;
   message.value.actions_unregister = {.action_names = actionNames.data(),
                                       .action_names_len = static_cast<int>(actionNames.size())};
-  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
-  if (sent)
-    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
-  return sent;
+  return NeuroSDK::GetSingleton().SendSDKMessage(message);
 }
 
 bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::string &rawQuery,
@@ -513,10 +508,7 @@ bool NeuroSDK::SendActionResult(const std::string &id, bool success, const std::
                                  .success = success,
                                  .message =
                                      resultMessage.empty() ? DEFAULT_EMPTY : const_cast<char *>(resultMessage.c_str())};
-  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
-  if (sent)
-    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
-  return sent;
+  return NeuroSDK::GetSingleton().SendSDKMessage(message);
 }
 
 bool NeuroSDK::SendSDKMessage(neurosdk_message_t &message) {

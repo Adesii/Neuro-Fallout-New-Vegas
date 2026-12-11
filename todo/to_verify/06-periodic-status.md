@@ -33,7 +33,7 @@ A status reminder sent every ~5-10 s while the game is busy or blocked, describi
 
 ## Result
 
-- **Engine-free reminder scheduler (`src/Context/StatusReminder.*`, `tests/StatusReminderTests.cpp`):** `Context::StatusReminder` triggers a silent `"## Status\n<status>"` reminder after `kFirstInterval` (7 s) of an uninterrupted busy or blocked state, repeats every `kRepeatInterval` (10 s) while the same status continues, and enforces `kMinGap` (5 s) between any two reminders. `NotifyActivity()` resets the elapsed timer without forgetting the active status so outgoing context (combat batches, subtitles, walker progress), action forces, and Neuro actions postpone redundant reminders; status changes or returning to an empty/idle status reset the timer back to `kFirstInterval`.
+- **Engine-free reminder scheduler (`src/Context/StatusReminder.*`, `tests/StatusReminderTests.cpp`):** `Context::StatusReminder` triggers a silent `"## Status\n<status>"` reminder after `kFirstInterval` (7 s) of an uninterrupted busy or blocked state and repeats every `kRepeatInterval` (10 s) while the same status continues. `NotifyActivity()` resets the elapsed timer without forgetting the active status so outgoing context (combat batches, subtitles, walker progress), action forces, and Neuro actions postpone redundant reminders; status changes or returning to an empty/idle status reset the timer back to `kFirstInterval`.
 - **Per-subsystem `DescribeStatus()` coverage:**
   - `MenuHandler::DescribeStatus()` checks loading (`Interface::IsLoadingMenuVisible() || Menu::IsMenuVisible(Interface::Loading)`), `StartMenu::Get()`, all specialized menu handlers (`MessagePopupHandler`, `TextEditHandler`, `CharacterEditorHandler`, `DialogHandler`, `CharGenHandler`, `TraitsHandler`, `SpecialAllocationHandler`, `ContainerHandler`, `StubMenuHandler`, `PipBoyHandler`, `VatsHandler`), and other `InterfaceManager::IsInMenuMode()` menus by `Interface::GetTopMenuID()`, plus disabled-control cutscenes via `PlayerCharacter::pcControlFlags` movement/look checks in the main loop.
   - `CombatHandler::DescribeStatus()` summarizes active attack engagements (including moving into line of sight when `seekSight && !lineOfSight`) and general `"In combat."` state.
@@ -45,7 +45,7 @@ A status reminder sent every ~5-10 s while the game is busy or blocked, describi
 - `Interface::IsLoadingMenuVisible()` and `Menu::IsMenuVisible(Interface::Loading)` behavior across load screens, area transitions, and initial startup.
 - `pcControlFlags` movement/look flags during scripted scenes and cutscenes (e.g., Doc Mitchell intro, slideshows, elevator/scripted locks).
 - `DescribeStatus()` accuracy across every menu handler, `StubMenuHandler` / `PipBoyHandler` / `ContainerHandler` `AwaitsDecision()` transitions, and fallback `Interface::Menus` IDs.
-- Reminder cadence (7 s first, 10 s repeat, 5 s min gap) and silence vs non-silence feel on stream alongside combat updates and subtitles.
+- Reminder cadence (7 s first, 10 s repeat) and silence vs non-silence feel on stream alongside combat updates and subtitles.
 
 ### Manual in-game checks
 1. **Dialogue playback:** Talk to an NPC with multi-line spoken text (`_ShowingText` active) and wait > 7 s without subtitles arriving or when speech pauses. Expected: silent `"## Status\nIn dialogue with <NPC>; listening while they speak."` reminder at ~7 s, repeating at ~10 s; no duplicate when a new spoken line/subtitle just fired.

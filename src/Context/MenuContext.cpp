@@ -1,9 +1,16 @@
 #include "Context/MenuContext.hpp"
+#include <cctype>
 
 namespace Context {
 namespace {
 
 bool IsBlank(std::string_view text) { return text.find_first_not_of(" \t\r\n") == std::string_view::npos; }
+
+std::string CapitalizeFirst(std::string text) {
+  if (!text.empty())
+    text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+  return text;
+}
 
 } // namespace
 
@@ -41,8 +48,8 @@ std::string FormatPipBoyTabOpened(std::string_view tabName) {
 }
 
 std::string FormatStubMenuOpened(std::string_view title) {
-  const std::string displayTitle(title);
-  return "## " + displayTitle + " menu opened\nYou are now inside the " + displayTitle +
+  const std::string displayTitle(IsBlank(title) ? std::string_view("unknown") : title);
+  return "## " + CapitalizeFirst(displayTitle) + " menu opened\nYou are now inside the " + displayTitle +
          " menu, not in gameplay. Movement and world actions are unavailable until you close it. Controls for this "
          "menu are not implemented yet, so you can only close it.";
 }

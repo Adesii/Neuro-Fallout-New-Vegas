@@ -300,11 +300,17 @@ TEST("idle poke: WaitingScreen phrases match each screen, avoid backticks/ids an
 
     const std::string emptyName = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Container, ""});
     checkNoActionTextOrPlaceholders(emptyName);
-    CHECK(emptyName.find("the container") != std::string::npos);
+    CHECK(emptyName.find("container") != std::string::npos);
+    CHECK(emptyName.find("the the") == std::string::npos);
+    CHECK(emptyName.find("The the") == std::string::npos);
+    CHECK(emptyName.find("container container") == std::string::npos);
 
     const std::string blankName = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Container, "   "});
     checkNoActionTextOrPlaceholders(blankName);
-    CHECK(blankName.find("the container") != std::string::npos);
+    CHECK(blankName.find("container") != std::string::npos);
+    CHECK(blankName.find("the the") == std::string::npos);
+    CHECK(blankName.find("The the") == std::string::npos);
+    CHECK(blankName.find("container container") == std::string::npos);
   }
 
   for (std::size_t i = 0; i < IdlePoker::PhraseCount(WaitingScreen::Kind::PipBoyInventory); ++i) {
@@ -359,4 +365,31 @@ TEST("idle poke: WaitingScreen phrases match each screen, avoid backticks/ids an
     }
     CHECK(seen.size() >= 3);
   }
+}
+
+TEST("idle poke: entering a waiting screen manually after gameplay backoff resets the first poke to 6-10 s") {
+  IdlePoker poker(61);
+  Run(poker, 1.0f, true);
+  // Idle in gameplay until backoff reaches the 30-60 s cap.
+  for (int i = 0; i < 6; ++i)
+    UntilNextPoke(poker);
+  CHECK(poker.Repeats() >= 6);
+  CHECK(poker.Threshold() >= IdlePoker::kCapMin - 0.1f);
+
+  // Player opens a container by hand (neuroActed=false): brief busy kStepDelay, non-silent opening prompt, then awaits.
+  CHECK_EQ(Run(poker, 0.4f, true, false, nullptr, WaitingScreen::Kind::None), 0);
+  poker.NotifyPrompted();
+  float at = -1.0f;
+  CHECK_EQ(Run(poker, 12.0f, false, false, &at, WaitingScreen::Kind::Container), 1);
+  CHECK(at >= IdlePoker::kFirstIntervalMin - 0.2f && at <= IdlePoker::kFirstIntervalMax + 0.2f);
+}
+
+TEST("idle poke: closing a container still schedules the 1 s post-action gameplay poke") {
+  IdlePoker poker(67);
+  Run(poker, 1.0f, false, false, nullptr, WaitingScreen::Kind::Container);
+  // Neuro calls close_container: busy while closing, then returns to gameplay (Kind::None).
+  CHECK_EQ(Run(poker, 1.0f, true, true, nullptr, WaitingScreen::Kind::None), 0);
+  float at = -1.0f;
+  CHECK_EQ(Run(poker, 2.5f, false, false, &at, WaitingScreen::Kind::None), 1);
+  CHECK(at >= IdlePoker::kPostActionDelay - 0.01f && at <= IdlePoker::kPostActionDelay + 2 * kFrame);
 }

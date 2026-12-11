@@ -94,7 +94,7 @@ TEST("menu context: Pip-Boy Stats and Data tabs report state-first without item 
 
 TEST("menu context: stub menu opened reports state-first without action names") {
   const std::string barter = Context::FormatStubMenuOpened("barter");
-  CHECK_EQ(barter, std::string("## barter menu opened\nYou are now inside the barter menu, not in gameplay. Movement "
+  CHECK_EQ(barter, std::string("## Barter menu opened\nYou are now inside the barter menu, not in gameplay. Movement "
                                "and world actions are unavailable until you close it. Controls for this menu are not "
                                "implemented yet, so you can only close it."));
   CheckStateFirstAndNoActionHowTo(barter);

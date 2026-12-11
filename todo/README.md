@@ -47,7 +47,7 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | # | Task | Area |
 | - | ---- | ---- |
 | 04 | [Quest categories: main / DLC / optional](to_verify/04-quest-categories.md) (grouped listing, 9 official DLC masters, and 27 base-game main-story Editor IDs from `FalloutNV.esm`) | Quests |
-| 06 | [Periodic status reminders (busy/blocked moments)](to_verify/06-periodic-status.md) (engine-free `StatusReminder` 7 s / 10 s / 5 s silent reminders + `DescribeStatus()` across menus, combat, Walker, loading, and cutscenes) | Context |
+| 06 | [Periodic status reminders (busy/blocked moments)](to_verify/06-periodic-status.md) (engine-free `StatusReminder` 7 s / 10 s silent reminders + `DescribeStatus()` across menus, combat, Walker, loading, and cutscenes) | Context |
 | 25 | [Walker stuck detection, recovery, jump, doors, timeouts](to_verify/25-walker-stuck-recovery.md) (stricter recovery after the 2026-11-07 playtest) | Walker |
 | 26 | [Walker interaction line-of-sight and progress/failure feedback](to_verify/26-walker-interaction-and-feedback.md) | Walker / Context |
 | 29 | [Damage, death and combat-start messages](to_verify/29-player-status-and-damage-context.md) (cause/lesson texts are drafts) | Context / Combat |
