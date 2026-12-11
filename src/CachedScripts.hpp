@@ -135,23 +135,30 @@
                   _23, _24, _25, _26, _27, _28, _29, _30, N, ...)                                                      \
   N
 
+// MSVC's traditional preprocessor passes __VA_ARGS__ as a single token unless re-expanded through a helper.
+#define NEURO_APPLY(macro, args) EXPAND(macro args)
+
 #define DYNAMIC_DECLARE(...)                                                                                           \
-  EXPAND(COR_COUNT(__VA_ARGS__, DECLARE_30, DECLARE_29, DECLARE_28, DECLARE_27, DECLARE_26, DECLARE_25, DECLARE_24,    \
-                   DECLARE_23, DECLARE_22, DECLARE_21, DECLARE_20, DECLARE_19, DECLARE_18, DECLARE_17, DECLARE_16,     \
-                   DECLARE_15, DECLARE_14, DECLARE_13, DECLARE_12, DECLARE_11, DECLARE_10, DECLARE_9, DECLARE_8,       \
-                   DECLARE_7, DECLARE_6, DECLARE_5, DECLARE_4, DECLARE_3, DECLARE_2, DECLARE_1))(__VA_ARGS__)
+  NEURO_APPLY(                                                                                                         \
+      EXPAND(COR_COUNT(__VA_ARGS__, DECLARE_30, DECLARE_29, DECLARE_28, DECLARE_27, DECLARE_26, DECLARE_25,            \
+                       DECLARE_24, DECLARE_23, DECLARE_22, DECLARE_21, DECLARE_20, DECLARE_19, DECLARE_18, DECLARE_17, \
+                       DECLARE_16, DECLARE_15, DECLARE_14, DECLARE_13, DECLARE_12, DECLARE_11, DECLARE_10, DECLARE_9,  \
+                       DECLARE_8, DECLARE_7, DECLARE_6, DECLARE_5, DECLARE_4, DECLARE_3, DECLARE_2, DECLARE_1)),       \
+      (__VA_ARGS__))
 
 #define DYNAMIC_PARAM(...)                                                                                             \
-  EXPAND(COR_COUNT(__VA_ARGS__, PARAM_30, PARAM_29, PARAM_28, PARAM_27, PARAM_26, PARAM_25, PARAM_24, PARAM_23,        \
-                   PARAM_22, PARAM_21, PARAM_20, PARAM_19, PARAM_18, PARAM_17, PARAM_16, PARAM_15, PARAM_14, PARAM_13, \
-                   PARAM_12, PARAM_11, PARAM_10, PARAM_9, PARAM_8, PARAM_7, PARAM_6, PARAM_5, PARAM_4, PARAM_3,        \
-                   PARAM_2, PARAM_1))(__VA_ARGS__)
+  NEURO_APPLY(EXPAND(COR_COUNT(__VA_ARGS__, PARAM_30, PARAM_29, PARAM_28, PARAM_27, PARAM_26, PARAM_25, PARAM_24,      \
+                               PARAM_23, PARAM_22, PARAM_21, PARAM_20, PARAM_19, PARAM_18, PARAM_17, PARAM_16,         \
+                               PARAM_15, PARAM_14, PARAM_13, PARAM_12, PARAM_11, PARAM_10, PARAM_9, PARAM_8, PARAM_7,  \
+                               PARAM_6, PARAM_5, PARAM_4, PARAM_3, PARAM_2, PARAM_1)),                                 \
+              (__VA_ARGS__))
 
 #define DYNAMIC_VALUE(...)                                                                                             \
-  EXPAND(COR_COUNT(__VA_ARGS__, VALUE_30, VALUE_29, VALUE_28, VALUE_27, VALUE_26, VALUE_25, VALUE_24, VALUE_23,        \
-                   VALUE_22, VALUE_21, VALUE_20, VALUE_19, VALUE_18, VALUE_17, VALUE_16, VALUE_15, VALUE_14, VALUE_13, \
-                   VALUE_12, VALUE_11, VALUE_10, VALUE_9, VALUE_8, VALUE_7, VALUE_6, VALUE_5, VALUE_4, VALUE_3,        \
-                   VALUE_2, VALUE_1))(__VA_ARGS__)
+  NEURO_APPLY(EXPAND(COR_COUNT(__VA_ARGS__, VALUE_30, VALUE_29, VALUE_28, VALUE_27, VALUE_26, VALUE_25, VALUE_24,      \
+                               VALUE_23, VALUE_22, VALUE_21, VALUE_20, VALUE_19, VALUE_18, VALUE_17, VALUE_16,         \
+                               VALUE_15, VALUE_14, VALUE_13, VALUE_12, VALUE_11, VALUE_10, VALUE_9, VALUE_8, VALUE_7,  \
+                               VALUE_6, VALUE_5, VALUE_4, VALUE_3, VALUE_2, VALUE_1)),                                 \
+              (__VA_ARGS__))
 
 // ==========================================
 // 5. FIXED MASTER TEMPLATE

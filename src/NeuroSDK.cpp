@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 #include <utility>
 
 CREATE_PLUGINSCRIPT(GetHeadingAngleBetweenPoints, float, callposx, float, callposy, float, callanglez, float, targetx,
@@ -34,6 +35,15 @@ CREATE_PLUGINSCRIPT(GetHeadingAngleBetweenPoints, float, callposx, float, callpo
 CREATE_PLUGINSCRIPT(GetHeadingAngleAlt, float, callposx, float, callposy, float, callanglez, ref, target);
 
 CREATE_PLUGINSCRIPT(SetGameSpeed, float, speed);
+
+static_assert(std::string_view(kSetGameSpeedScript) ==
+                  "float speed\nbegin function { speed }\nSetFunctionValue (SetGameSpeed speed)\nend\n",
+              "CREATE_PLUGINSCRIPT expanded unexpectedly");
+static_assert(std::string_view(kGetHeadingAngleAltScript) ==
+                  "float callposx\nfloat callposy\nfloat callanglez\nref target\nbegin function { callposx, callposy, "
+                  "callanglez, "
+                  "target }\nSetFunctionValue (GetHeadingAngleAlt callposx callposy callanglez target)\nend\n",
+              "CREATE_PLUGINSCRIPT expanded unexpectedly");
 
 namespace {
 
