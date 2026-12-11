@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace Context {
 
@@ -9,31 +10,41 @@ namespace Context {
 // (tests/IdlePokerTests.cpp); NeuroSDK::MainLoop owns the single instance and feeds it once per frame, after the
 // handlers ran. See docs/design/idle-poke.md.
 //
-// A poke is a generic, non-silent context line that carries no game state (the phrase set is in IdlePoker.cpp).
-// Two things trigger it: a stretch of true idleness, and a short delay after the game stops being busy once Neuro had
-// acted (her walk or fight ended, her menu closed). Repeated pokes space out and the spacing resets as soon as Neuro
-// acts.
+// A poke is a short, non-silent context line (the draft phrase tables live in IdlePoker.cpp), tailored to the active
+// waiting screen when a decision menu is open. Two things trigger it: a stretch of true idleness, and a short delay
+// after the game stops being busy once Neuro had acted (her walk or fight ended, her menu closed). Repeated pokes space
+// out and the spacing resets as soon as Neuro acts.
+struct WaitingScreen {
+  enum class Kind { None, Container, PipBoyInventory, Menu };
+  Kind kind = Kind::None;
+  std::string name;
+  bool operator==(const WaitingScreen &) const = default;
+};
+
 struct PokeInput {
   float dt = 0.0f;
-  // Something other than Neuro's decision is in progress: Walker or combat running, a menu, VATS, the Pip-Boy, a
-  // pending action result, an outstanding force, loading, no game loaded. Nothing is sent while this is true.
+  // Something other than Neuro's decision is in progress: Walker or combat running (unless paused under an open
+  // decision menu), a non-decision menu, VATS, the Pip-Boy executing, a pending action result, an outstanding force,
+  // loading, no game loaded. Nothing is sent while this is true.
   bool busy = false;
   // An action arrived from Neuro this frame.
   bool neuroActed = false;
+  WaitingScreen::Kind screenKind = WaitingScreen::Kind::None;
 };
 
 // What makes the game busy for the poker. A menu does, except one waiting on Neuro's decision with nothing else going
-// on (an open container, todo 40): a menu she has to act in is where a nudge is needed most.
+// on (an open container, Pip-Boy tab, or stub menu, todo 40): a menu she has to act in is where a nudge is needed most.
 struct BusySignals {
   bool menuBlocksGameplay = false;
-  bool menuAwaitsNeuro = false; // the blocking menu is one that waits for her (ContainerHandler::AwaitsDecision)
-  bool other = false;           // loading, no player, dead, Walker, combat, Pip-Boy, VATS, a force, a pending result
+  bool menuAwaitsNeuro = false;
+  bool gameplayActive = false; // Walker, combat, or disabled controls (paused under an open menu)
+  bool other = false;          // loading, no player, dead, Pip-Boy executing, VATS, force, pending result
 };
 bool IsBusy(const BusySignals &signals);
 
 struct PokeOutput {
   bool poke = false;
-  std::size_t phrase = 0; // index for IdlePoker::Phrase
+  std::size_t phrase = 0; // index for IdlePoker::Phrase / IdlePoker::FormatPoke
 };
 
 class IdlePoker {
@@ -54,8 +65,9 @@ public:
   // A non-silent context message reached Neuro: she has just been prompted, so a nudge now would be redundant.
   void NotifyPrompted();
 
-  static std::size_t PhraseCount();
+  static std::size_t PhraseCount(WaitingScreen::Kind kind = WaitingScreen::Kind::None);
   static const char *Phrase(std::size_t index);
+  static std::string FormatPoke(std::size_t index, const WaitingScreen &screen);
 
   // For tests and logs.
   float Threshold() const { return m_threshold; }
@@ -72,10 +84,11 @@ private:
   bool m_actedSinceBusyEnd = false;
   bool m_hasLastPhrase = false;
   std::size_t m_lastPhrase = 0;
+  WaitingScreen::Kind m_lastScreenKind = WaitingScreen::Kind::None;
 
   float Uniform(float low, float high);
   float NextThreshold();
-  PokeOutput Fire();
+  PokeOutput Fire(WaitingScreen::Kind kind);
 };
 
 // Repeats the greeting on a fixed period. The first greeting of a session is requested by the caller (connect, load,

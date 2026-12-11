@@ -22,6 +22,7 @@ struct DoneSnapshot {
 };
 
 bool Process(bool unobstructed);
+std::string DescribeStatus();
 bool IsExecuting();
 bool ValidateSelection(int select, int unselect, SelectionSnapshot &snapshot, std::string &error);
 bool RevalidateSelection(const SelectionSnapshot &snapshot, std::string &error);

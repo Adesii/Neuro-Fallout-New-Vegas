@@ -1,6 +1,7 @@
 #pragma once
 #include "Actions/Action.hpp"
 #include "Context/IdlePoker.hpp"
+#include "Context/StatusReminder.hpp"
 #include "common/ISingleton.h"
 #include "neurosdk.h"
 #include "nvse/CommandTable.h"
@@ -41,7 +42,9 @@ private:
   // The greeting is owed to Neuro: set on connect, load, new game and by the ten-minute timer; cleared once sent.
   bool greetingPending = false;
   Context::IdlePoker idlePoker;
+  Context::StatusReminder statusReminder;
   Context::GreetingTimer greetingTimer;
+  std::string lastPokeSuppressionLog;
   std::chrono::steady_clock::time_point lastFrameTime{};
   std::vector<Actions::Request> actionInbox;
   // neurosdk_context_create blocks for seconds while connecting, so it runs off the game thread.
@@ -56,6 +59,7 @@ private:
   void SendFreshStatus();
   void SendGreeting(float dt);
   void ProcessIdlePoke(float dt, bool menuBlocksGameplay, bool neuroActed);
+  void ProcessStatusReminder(float dt, bool menuBlocksGameplay, bool neuroActed);
   bool SendSDKMessage(neurosdk_message_t &message);
   bool PollMessages();
   std::vector<Actions::Request> TakeActionInbox();

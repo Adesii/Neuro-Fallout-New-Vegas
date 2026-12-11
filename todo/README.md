@@ -19,8 +19,6 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 
 | # | Task | Area |
 | - | ---- | ---- |
-| 04 | [Quest categories: main / DLC / optional](04-quest-categories.md) (grouped listing and DLC tags done, to verify; main-quest list needs game data) | Quests |
-| 06 | [Periodic status reminders (busy/blocked moments)](06-periodic-status.md) | Context |
 | 09 | [Hacking menu (terminal lock minigame)](09-hacking-menu.md) | Menus |
 | 10 | [Terminal / computers menu](10-terminal-menu.md) | Menus |
 | 11 | [Level-up menu](11-level-up-menu.md) | Menus |
@@ -36,7 +34,6 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 21 | [Tutorial, book and SPECIAL book menus](21-tutorial-and-books.md) | Menus |
 | 22 | [Audit of the remaining menus (Pip-Boy tabs, options, map, credits, loading)](22-remaining-menus-audit.md) | Menus |
 | 37 | [Menu executor refactors (large merges, low priority)](37-menu-executor-refactors.md) (3, 4, 6 done; 1, 2, 5 left on purpose) | Cleanup |
-| 40 | [Opening a container leaves Neuro idle](40-container-open-poke.md) (container done, to verify; 2026-11-09 follow-up: slim opening text, no container-specific poke; Pip-Boy open) | Context / Menus |
 | 44 | [Debug camera: free or top-down view while the Walker runs](44-debug-camera.md) | Tooling |
 | 45 | [Custom navigation grid from raycasts, with A*](45-custom-navigation-grid.md) (first stage built and on by default; first run found no way through the Primm wrecks, correctly: on-demand ray grid with A*, `NWalkerGrid` to try it; saving, sampling ahead and long routes not built) | Walker / pathing |
 | 47 | [Aim down sights automatically past 10 meters](47-auto-aim-down-sights.md) | Combat |
@@ -49,11 +46,14 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 
 | # | Task | Area |
 | - | ---- | ---- |
+| 04 | [Quest categories: main / DLC / optional](to_verify/04-quest-categories.md) (grouped listing, 9 official DLC masters, and 27 base-game main-story Editor IDs from `FalloutNV.esm`) | Quests |
+| 06 | [Periodic status reminders (busy/blocked moments)](to_verify/06-periodic-status.md) (engine-free `StatusReminder` 7 s / 10 s / 5 s silent reminders + `DescribeStatus()` across menus, combat, Walker, loading, and cutscenes) | Context |
 | 25 | [Walker stuck detection, recovery, jump, doors, timeouts](to_verify/25-walker-stuck-recovery.md) (stricter recovery after the 2026-11-07 playtest) | Walker |
 | 26 | [Walker interaction line-of-sight and progress/failure feedback](to_verify/26-walker-interaction-and-feedback.md) | Walker / Context |
 | 29 | [Damage, death and combat-start messages](to_verify/29-player-status-and-damage-context.md) (cause/lesson texts are drafts) | Context / Combat |
 | 32 | [Input injection safety (held keys, pulses, hook)](to_verify/32-input-injection-safety.md) | Input (bugs) |
 | 34 | [Combat engagement timing and small fixes](to_verify/34-combat-engagement-fixes.md) | Combat (bugs) |
+| 40 | [Opening a container leaves Neuro idle](to_verify/40-container-open-poke.md) (state-first non-silent menu openings, screen-specific draft idle pokes, Pip-Boy/stub `AwaitsDecision`, `gameplayActive`/`NotifyPrompted` poker fixes) | Context / Menus |
 | 41 | [query_quests says which quest is selected](to_verify/41-query-quests-selected-line.md) (top line, "(selected)" tag, route state) | Gameplay actions |
 | 42 | [attack with no weapon equipped only looks at the target](to_verify/42-attack-without-weapon.md) (through todo 50: attack stops the walk that was running, so the melee approach is free) | Combat |
 | 43 | [In-game Walker debug mode: show the computed path](to_verify/43-walker-debug-path-overlay.md) (`NWalkerDebug` console command, D3D9 overlay) | Walker / tooling |

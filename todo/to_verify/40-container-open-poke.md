@@ -1,6 +1,6 @@
 # 40 - Opening a container leaves Neuro idle
 
-Status: in progress (container part implemented, to verify in game; 2026-11-09 follow-up open; Pip-Boy inventory still open)
+Status: to verify
 Area: Context / Menus (`src/Menus/ContainerHandler.cpp`), related to todo 24
 Source: designer's play-testing, 2026-10-25
 
@@ -97,3 +97,69 @@ she idles in it she gets a poke that names the container screen, not a gameplay 
    clearly worded "container opened, you are inside its menu" message; she does not call gameplay actions.
 2. Idle inside the container. Expected: a container-specific poke after about 6-10 s, spaced out afterwards.
 3. Same for an empty container and for a container opened by hand.
+
+## Result (follow-up & Pip-Boy)
+
+### Root-cause findings
+1. **Paused `gameplayActive` suppressed open-menu pokes:** `BusySignals::other` previously combined truly blocking
+   states (loading, VATS, force, pending result) with gameplay activity (`Walker`, combat, disabled controls) that
+   simply pauses behind an open menu, suppressing pokes even when `menuBlocksGameplay && menuAwaitsNeuro`.
+2. **Redundant 1 s post-action poke after opening prompts:** `IdlePoker::NotifyPrompted()` reset `m_idle` and
+   `m_postAction`, but left `m_actedSinceBusyEnd` set. When a non-silent opening message (or Walker failure) arrived
+   at the end of a busy stretch, the falling edge of `busy` still scheduled a 1 s post-action poke right afterward.
+3. **Slim opening text and generic pokes:** Container opening text jumped straight to `## Container contents: <title>`
+   without stating that a container opened and gameplay actions are unavailable until closed; generic wasteland poke
+   phrases gave no menu cue.
+4. **Pip-Boy & stub menu gaps:** Pip-Boy inventory published silently (`SendContext(..., true)`) and had no
+   `AwaitsDecision()`, Pip-Boy Stats/Data tabs had no state-first non-silent announcement or `WaitingScreen` mapping,
+   and `StubMenuHandler` named its `close_*` action in its opening context.
+
+### What was built
+- **Engine-free menu opening formatting (`src/Context/MenuContext.*`, tested in `tests/MenuContextTests.cpp`):**
+  Added state-first, state-only formatters with no action how-to instructions: `FormatContainerOpened` (with `"a
+  container"` fallback for blank titles and explicit empty-container wording), `FormatPipBoyInventoryOpened`,
+  `FormatPipBoyTabOpened`, and `FormatStubMenuOpened`.
+- **Screen-specific idle poker & busy-signal fix (`src/Context/IdlePoker.*`, tested in `tests/IdlePokerTests.cpp`):**
+  - Added `WaitingScreen` (`None`, `Container`, `PipBoyInventory`, `Menu`), `PokeInput::screenKind`, per-screen
+    `PhraseCount(kind)`, and `FormatPoke(index, screen)` with draft screen-specific phrase tables (marked in
+    `IdlePoker.cpp` as drafts for designer review; state + nudge only, no action names, IDs, or backticks).
+  - Updated `IdlePoker::Update()`, `Reset()`, and `Fire(kind)` so phrase indexes wrap per screen and never repeat
+    back-to-back within a screen, clearing `m_hasLastPhrase` when `screenKind` changes.
+  - Split `BusySignals::gameplayActive` out of `BusySignals::other` so `IsBusy()` ignores paused gameplay while
+    `menuBlocksGameplay && menuAwaitsNeuro`, while `other` always suppresses pokes.
+  - Fixed `IdlePoker::NotifyPrompted()` to clear `m_actedSinceBusyEnd = false` so non-silent opening messages (or
+    Walker failures) at the end of a busy stretch do not trigger a redundant 1 s post-action poke.
+- **Container, Pip-Boy, Inventory & Stub menu handlers (`src/Menus/*`):**
+  - `ContainerHandler`: non-silent state-first opening via `Context::FormatContainerOpened`, `ContainerTitle()` fallback
+    to `containerRef->GetFullName()`, `ActiveTitle()`, and `DescribeStatus()`.
+  - `InventoryHandler` & `PipBoyHandler`: non-silent state-first opening for Pip-Boy inventory (`FormatPipBoyInventoryOpened`)
+    and ready Stats/Data tabs (`FormatPipBoyTabOpened`, resetting `g_announcedTab` on close, Items tab, transition, or
+    popup coverage), `AwaitsDecision()`, `GetWaitingScreen()`, and `DescribeStatus()`.
+  - `StubMenuHandler`: non-silent state-first opening via `Context::FormatStubMenuOpened` (without naming `close_*`
+    in context), `AwaitsDecision()`, `ActiveTitle()`, and `DescribeStatus()`.
+- **Integration & rules:** `NeuroSDK` idle-poke wiring (`gameplayActive`, `WaitingScreen` lookup, suppression status
+  logging), forced-menu state-first opening lines, and updated `.claude/rules/container-inventory.md` and
+  `.claude/rules/pipboy-inventory.md`.
+
+### What stays unverified
+- Host unit tests (`bash tools/test.sh`) and 32-bit Windows x86 MSVC compilation (`just debug`) pass; all in-game FNV 1.4.0.525 runtime behavior remains unverified.
+- Runtime verification of `ContainerTitle()` tile text vs `containerRef->GetFullName()` fallback, actual prompt
+  timing after long `interact_with` walks, Pip-Boy tab switching and `PipboyRepair`/`ItemModMenu` popup transitions,
+  and stub menu exit/idle behavior.
+- Designer review/approval of the draft screen-specific idle poke phrases in `src/Context/IdlePoker.cpp`.
+
+### Manual in-game checks
+1. **Container walk-to open:** Call `interact_with` on a container several metres away. Expected: "Reached/interacting"
+   context first, then after opening a single non-silent `## Container opened` message stating menu state before
+   contents, with no redundant 1 s post-action poke right after and no world-movement calls.
+2. **Empty container:** Open an empty container (by Neuro and by hand). Expected: `## Container opened` explicitly
+   states it is empty and inside a menu, not in gameplay.
+3. **Idle inside container:** Idle inside an open container for 6-10 s and across subsequent backed-off intervals.
+   Expected: container-specific `WaitingScreen::Kind::Container` pokes naming the container; no pokes during transfers,
+   queries, quantity prompts, or closing; normal wasteland pokes resume after closing.
+4. **Pip-Boy inventory & Stats/Data tabs:** Open Pip-Boy to Items (via `open_inventory` and manually) and wait 6-10 s.
+   Expected: non-silent `## Pip-Boy inventory opened` state-first message followed by `PipBoyInventory` idle pokes;
+   switch to Stats and Data tabs and expect non-silent `## Pip-Boy opened (Stats/Data tab)` messages and `Menu` pokes;
+   open repair/weapon-mod over Pip-Boy and verify `PipBoyHandler` yields to `StubMenuHandler`.
+5. **Stub menu:** Open a stubbed menu (e.g. barter or lockpicking). Expected: non-silent state-first opening message
+   without action how-to text, followed by menu-specific idle pokes until closed.

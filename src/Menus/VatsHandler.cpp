@@ -491,6 +491,20 @@ bool Process(bool unobstructed) {
   return g_active;
 }
 
+std::string DescribeStatus() {
+  if (g_open)
+    return "Opening VATS.";
+  if (g_execution)
+    return "Executing your VATS command.";
+  if (g_playback || PlaybackBlocks(Vats::GetMode()))
+    return "Watching VATS attack playback.";
+  if (IsSelecting(Vats::GetMenu()))
+    return "In VATS targeting mode, waiting for your shot selection.";
+  if (g_active)
+    return "VATS is active.";
+  return {};
+}
+
 Actions::PreparedAction PrepareOpen(std::optional<CombatHandler::TargetSelection> target) {
   std::string error;
   if (!GameplayHandler::ValidateGameplayAction(error))

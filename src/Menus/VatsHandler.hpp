@@ -18,6 +18,7 @@ struct ShotRequest {
 void Reset();
 // Returns true while VATS owns the screen: opening, the menu, or the attack playback.
 bool Process(bool unobstructed);
+std::string DescribeStatus();
 bool IsActive();
 
 // open_vats: optionally aims at an enemy from query_enemies first so it is the initial selection.

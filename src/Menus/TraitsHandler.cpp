@@ -121,8 +121,9 @@ std::string BuildSignature(TraitMenu *menu, const std::vector<TraitOption> &opti
 bool CanSelect(const TraitMenu *menu) { return menu->maxSelect > 0 && menu->numSelected <= menu->maxSelect; }
 
 std::string BuildState(TraitMenu *menu, const std::vector<TraitOption> &options) {
-  std::string state = "## Traits\nSelected slots: **" + std::to_string(menu->numSelected) + " of up to " +
-                      std::to_string(menu->maxSelect) + "**.";
+  std::string state = "## Traits\nYou are in the traits character creation menu, not in gameplay.\n"
+                      "Selected slots: **" +
+                      std::to_string(menu->numSelected) + " of up to " + std::to_string(menu->maxSelect) + "**.";
   state += "\n\n## Available traits";
   for (size_t index = 0; index < options.size(); ++index) {
     state += "\n- `" + std::to_string(index) + "` - **" +
@@ -467,6 +468,14 @@ bool Process(bool unobstructed) {
   g_publishedSignature = signature;
   _MESSAGE("Opened traits action window with %zu trait(s)", options.size());
   return true;
+}
+
+std::string DescribeStatus() {
+  if (g_execution)
+    return "Applying your trait selection.";
+  if (auto *menu = GetMenu(); menu && IsTopMenu(menu))
+    return "On the traits character creation screen, waiting for your choice.";
+  return {};
 }
 
 } // namespace Menus::TraitsHandler

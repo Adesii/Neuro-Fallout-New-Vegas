@@ -16,6 +16,7 @@ struct SelectionSnapshot {
 
 void Observe();
 bool Process(bool automationAllowed);
+std::string DescribeStatus();
 bool ValidateSelection(int index, SelectionSnapshot &snapshot, std::string &error);
 bool RevalidateSelection(const SelectionSnapshot &snapshot, std::string &error);
 void StartExecution(const SelectionSnapshot &snapshot);

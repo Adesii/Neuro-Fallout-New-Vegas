@@ -930,6 +930,16 @@ bool IsEngaged() { return g_engagement.IsActive(); }
 
 bool IsInCombat() { return g_inCombat; }
 
+std::string DescribeStatus() {
+  if (g_engagement.IsActive()) {
+    return g_seekSight && !g_lineOfSight ? "Attacking " + g_target.name + " (moving into line of sight)."
+                                         : "Attacking " + g_target.name + ".";
+  }
+  if (g_inCombat)
+    return "In combat.";
+  return {};
+}
+
 bool IsExplicitlyFriendly(TESObjectREFR *ref) {
   auto *player = PlayerCharacter::GetSingleton();
   return player && ref && ref->IsActor() && ClassifyActor(static_cast<Actor *>(ref), player) == Disposition::Friendly;

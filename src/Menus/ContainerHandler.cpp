@@ -6,6 +6,7 @@
 #include "Actions/Container/QueryOwnItemsAction.hpp"
 #include "Actions/Container/StowAwayItemAction.hpp"
 #include "Actions/PersistentActionSet.hpp"
+#include "Context/MenuContext.hpp"
 #include "GameAPI.h"
 #include "GameObjects.h"
 #include "GameUI.h"
@@ -100,19 +101,38 @@ std::optional<std::string> ValidatePage(bool own, int page, Inventory::ItemQuery
   return Inventory::ValidateMenuPage(Items(own), page, type);
 }
 
+std::string ContainerTitle() {
+  std::string title =
+      UIUtils::GetTileString(UIUtils::GetControl(g_owner, "NOGLOW_BRANCH/CM_ContainerRect/CM_ContainerTitle"));
+  if (title.find_first_not_of(" \t\r\n") == std::string::npos && g_owner && g_owner->containerRef) {
+    const char *name = g_owner->containerRef->GetFullName();
+    if (name && name[0] != '\0')
+      title = name;
+    else
+      title.clear();
+  }
+  return title;
+}
+
 // Silent for query results (she asked for them); the listing sent when the container opens is not, so she is prompted
 // to act on it (todo 40: with a silent opening, Neuro sat idle in front of the open container).
-bool PublishItems(bool own, int page, Inventory::ItemQueryType type, bool silent = true) {
+bool PublishItems(bool own, int page, Inventory::ItemQueryType type, bool opening = false) {
   const size_t count = CountItems(own, type);
   const size_t first = static_cast<size_t>(page) * Inventory::kItemsPerPage;
   auto listed = ReadPage(own, type, first);
-  std::ostringstream context;
-  context << "## " << (own ? "Your inventory" : "Container contents");
-  if (!own)
-    context << ": "
-            << UIUtils::GetTileString(UIUtils::GetControl(g_owner, "NOGLOW_BRANCH/CM_ContainerRect/CM_ContainerTitle"));
-  context << "\n" << Inventory::FormatItemPage(type, page, count, listed);
-  if (!NeuroSDK::SendContext(context.str().c_str(), silent))
+  std::string message;
+  if (opening) {
+    message = Context::FormatContainerOpened(ContainerTitle(), count == 0,
+                                             Inventory::FormatItemPage(type, page, count, listed));
+  } else {
+    std::ostringstream context;
+    context << "## " << (own ? "Your inventory" : "Container contents");
+    if (!own)
+      context << ": " << ContainerTitle();
+    context << "\n" << Inventory::FormatItemPage(type, page, count, listed);
+    message = context.str();
+  }
+  if (!NeuroSDK::SendContext(message.c_str(), !opening))
     return false;
   Listing(own).Replace(std::move(listed), first + 1);
   return true;
@@ -390,7 +410,7 @@ bool Process() {
     // Wait a visible frame for native inventory population before announcing an empty container.
     if (Clock::now() - g_openedAt < kStepDelay)
       return true;
-    g_announced = PublishItems(false, 0, Inventory::ItemQueryType::All, false);
+    g_announced = PublishItems(false, 0, Inventory::ItemQueryType::All, true);
   }
   if (g_announced)
     g_actions.Register();
@@ -398,6 +418,20 @@ bool Process() {
 }
 
 bool AwaitsDecision() { return IsActive() && g_announced && g_transfers.empty() && !g_close && !g_pendingQuery; }
+
+std::string ActiveTitle() { return IsActive() ? ContainerTitle() : std::string(); }
+
+std::string DescribeStatus() {
+  if (g_close)
+    return "Closing the container menu.";
+  if (!g_transfers.empty())
+    return g_transfers.front().all ? "Taking all items from the container." : "Transferring items in the container.";
+  if (g_pendingQuery)
+    return "Reading container items.";
+  if (IsActive() && !g_announced)
+    return "Opening the container menu.";
+  return {};
+}
 
 Actions::PreparedAction PrepareQuery(bool own, int page, Inventory::ItemQueryType type) {
   const uint64_t session = g_session;

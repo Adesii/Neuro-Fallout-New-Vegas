@@ -65,8 +65,10 @@ int GetSpecialValue(int index) {
 }
 
 std::string BuildState(int totalPoints) {
-  std::string state =
-      "## SPECIAL allocation\nAvailable total: **" + std::to_string(totalPoints) + "**\n\n## Current values";
+  std::string state = "## SPECIAL allocation\n"
+                      "You are in the Vit-O-Matic Vigor Tester character creation menu, not in gameplay.\n"
+                      "Available total: **" +
+                      std::to_string(totalPoints) + "**\n\n## Current values";
   for (int index = 0; index < Special::kAttributeCount; ++index)
     state += "\n- **" + std::string(kSpecialNames[index]) + ":** " + std::to_string(GetSpecialValue(index));
   return state;
@@ -399,6 +401,14 @@ bool Process(bool unobstructed) {
     return true;
   }
   return true;
+}
+
+std::string DescribeStatus() {
+  if (g_execution)
+    return "Allocating your SPECIAL attributes on the Vit-O-Matic Vigor Tester.";
+  if (LoveTester::GetMenu() && IsTopMenu())
+    return "At the Vit-O-Matic Vigor Tester, waiting for your SPECIAL allocation.";
+  return {};
 }
 
 } // namespace Menus::SpecialAllocationHandler

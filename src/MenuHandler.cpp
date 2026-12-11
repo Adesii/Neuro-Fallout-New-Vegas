@@ -98,4 +98,77 @@ bool Process() {
   return interfaceManager && interfaceManager->IsInMenuMode();
 }
 
+std::string DescribeStatus() {
+  if (Interface::IsLoadingMenuVisible() || Menu::IsMenuVisible(Interface::Loading))
+    return "The game is loading.";
+  if (StartMenu::Get())
+    return "The game is paused in the main menu.";
+
+  for (const auto describe : {
+           Menus::MessagePopupHandler::DescribeStatus,
+           Menus::TextEditHandler::DescribeStatus,
+           Menus::CharacterEditorHandler::DescribeStatus,
+           Menus::DialogHandler::DescribeStatus,
+           Menus::CharGenHandler::DescribeStatus,
+           Menus::TraitsHandler::DescribeStatus,
+           Menus::SpecialAllocationHandler::DescribeStatus,
+       }) {
+    if (std::string status = describe(); !status.empty())
+      return status;
+  }
+
+  struct WaitingMenu {
+    std::string (*describe)();
+    bool (*awaitsDecision)();
+  };
+  // StubMenuHandler runs before PipBoyHandler because PipboyRepair/ItemModMenu open on top of the Pip-Boy.
+  // AwaitsDecision() returns empty here without falling through so IdlePoker owns waiting screens.
+  for (const auto &[describe, awaitsDecision] : {
+           WaitingMenu{Menus::ContainerHandler::DescribeStatus, Menus::ContainerHandler::AwaitsDecision},
+           WaitingMenu{Menus::StubMenuHandler::DescribeStatus, Menus::StubMenuHandler::AwaitsDecision},
+           WaitingMenu{Menus::PipBoyHandler::DescribeStatus, Menus::PipBoyHandler::AwaitsDecision},
+       }) {
+    if (std::string status = describe(); !status.empty())
+      return status;
+    if (awaitsDecision())
+      return {};
+  }
+
+  if (std::string status = Menus::VatsHandler::DescribeStatus(); !status.empty())
+    return status;
+
+  if (auto *interfaceManager = InterfaceManager::GetSingleton(); interfaceManager && interfaceManager->IsInMenuMode()) {
+    switch (Interface::GetTopMenuID()) {
+    case Interface::LevelUp:
+      return "In the level-up menu, pausing gameplay.";
+    case Interface::Hacking:
+      return "In the terminal hacking minigame, pausing gameplay.";
+    case Interface::Computers:
+      return "Using a terminal menu, pausing gameplay.";
+    case Interface::Surgery:
+      return "In the facial surgery menu, pausing gameplay.";
+    case Interface::BlackJack:
+      return "Playing blackjack, pausing gameplay.";
+    case Interface::Caravan:
+      return "Playing Caravan, pausing gameplay.";
+    case Interface::SPECIALBook:
+      return "Reading the SPECIAL book, pausing gameplay.";
+    case Interface::MedicalQuestionnaire:
+      return "In the medical questionnaire menu, pausing gameplay.";
+    case Interface::Credits:
+      return "Viewing the credits screen.";
+    case Interface::Quantity:
+      return "In a quantity prompt, pausing gameplay.";
+    case Interface::Pause:
+    case Interface::AudioMenu:
+    case Interface::VideoMenu:
+    case Interface::GamePlayMenu:
+      return "The game is paused in a settings or pause menu.";
+    default:
+      return "A menu is open, pausing gameplay.";
+    }
+  }
+  return {};
+}
+
 } // namespace MenuHandler

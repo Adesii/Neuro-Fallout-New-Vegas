@@ -1,6 +1,7 @@
 #include "PipBoyHandler.hpp"
 #include "Actions/PersistentActionSet.hpp"
 #include "Actions/PipBoy/ClosePipBoyAction.hpp"
+#include "Context/MenuContext.hpp"
 #include "GameUI.h"
 #include "GameplayHandler.hpp"
 #include "Menus/InventoryHandler.hpp"
@@ -27,6 +28,7 @@ Actions::PersistentActionSet g_actions;
 bool g_observedOpen = false;
 uint64_t g_session = 0;
 std::optional<Transition> g_transition;
+std::optional<Tab> g_announcedTab;
 
 Interface::Menus MenuId(Tab tab) {
   switch (tab) {
@@ -164,6 +166,7 @@ void Reset() {
   InventoryHandler::Reset();
   g_actions.Unregister();
   g_transition.reset();
+  g_announcedTab.reset();
   g_observedOpen = false;
   ++g_session;
 }
@@ -182,8 +185,48 @@ bool Process() {
   if (g_actions.Empty())
     g_actions.Add(std::make_unique<Actions::PipBoy::ClosePipBoyAction>());
   const auto tab = CurrentTab();
+  if (!open || !tab || *tab == Tab::Items || IsTransitioning() || !IsActiveWith(*tab, tab)) {
+    g_announcedTab.reset();
+  } else if ((*tab == Tab::Stats || *tab == Tab::Data) && !IsExecuting() && g_announcedTab != tab) {
+    if (NeuroSDK::SendContext(Context::FormatPipBoyTabOpened(*tab == Tab::Stats ? "Stats" : "Data").c_str(), false))
+      g_announcedTab = tab;
+  }
   g_actions.Sync(tab && IsActiveWith(*tab, tab) && !IsExecuting());
   return open || IsTransitioning() || inventoryBlocks;
+}
+
+bool AwaitsDecision() {
+  if (IsExecuting())
+    return false;
+  const auto tab = CurrentTab();
+  if (!tab || !IsActiveWith(*tab, tab))
+    return false;
+  if (*tab == Tab::Items)
+    return InventoryHandler::AwaitsDecision();
+  return g_announcedTab == tab;
+}
+
+Context::WaitingScreen GetWaitingScreen() {
+  if (!AwaitsDecision())
+    return {};
+  const auto tab = CurrentTab();
+  if (!tab)
+    return {};
+  if (*tab == Tab::Items)
+    return {Context::WaitingScreen::Kind::PipBoyInventory, "Pip-Boy inventory"};
+  if (*tab == Tab::Stats)
+    return {Context::WaitingScreen::Kind::Menu, "Pip-Boy Stats tab"};
+  return {Context::WaitingScreen::Kind::Menu, "Pip-Boy Data tab"};
+}
+
+std::string DescribeStatus() {
+  if (g_transition)
+    return g_transition->closing ? "Closing your Pip-Boy." : "Opening your Pip-Boy.";
+  if (const std::string inv = InventoryHandler::DescribeStatus(); !inv.empty())
+    return inv;
+  if (const auto tab = CurrentTab(); tab && IsActiveWith(*tab, tab) && !AwaitsDecision())
+    return "Opening your Pip-Boy.";
+  return {};
 }
 
 Actions::PreparedAction PrepareOpen(Tab tab) {

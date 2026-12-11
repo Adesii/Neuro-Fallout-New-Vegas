@@ -16,6 +16,7 @@ struct SelectionSnapshot {
 
 // Returns true while a popup (or its visible selection) blocks gameplay automation.
 bool Process();
+std::string DescribeStatus();
 bool ValidateSelection(int index, SelectionSnapshot &snapshot, std::string &error);
 bool RevalidateSelection(const SelectionSnapshot &snapshot, std::string &error);
 void StartExecution(const SelectionSnapshot &snapshot);

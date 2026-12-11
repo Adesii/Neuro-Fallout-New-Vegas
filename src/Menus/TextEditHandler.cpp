@@ -19,6 +19,20 @@ int g_clickAttempts = 0;
 bool g_missingNameLogged = false;
 ScopedState::Observation g_context;
 
+TextEditMenu *GetOpenMenu() {
+  auto *menu = TextEditMenu::Get();
+  if (!menu || !menu->tile || !menu->currTextTile || !menu->isActive || !UIUtils::IsTopMenu(menu, Interface::TextEdit))
+    return nullptr;
+  return menu;
+}
+
+std::string ReadPrompt(TextEditMenu *menu) {
+  // A writable copy: Tile::GetComponent splits the path in place, so a string literal would be modified.
+  char componentPath[] = "TEM_MainRect/textedit_prompt/string";
+  auto *promptValue = menu->tile->GetComponentValue(componentPath);
+  return promptValue && promptValue->str ? promptValue->str : "Text input requested.";
+}
+
 void SendContextOnce(TextEditMenu *menu, const std::string &prompt) {
   if (g_context.IsCurrent(menu, prompt))
     return;
@@ -36,17 +50,13 @@ void Reset() {
 }
 
 bool Process() {
-  auto *menu = TextEditMenu::Get();
-  if (!menu || !menu->tile || !menu->currTextTile || !menu->isActive ||
-      !UIUtils::IsTopMenu(menu, Interface::TextEdit)) {
+  auto *menu = GetOpenMenu();
+  if (!menu) {
     Reset();
     return false;
   }
 
-  // A writable copy: Tile::GetComponent splits the path in place, so a string literal would be modified.
-  char componentPath[] = "TEM_MainRect/textedit_prompt/string";
-  auto *promptValue = menu->tile->GetComponentValue(componentPath);
-  const std::string prompt = promptValue && promptValue->str ? promptValue->str : "Text input requested.";
+  const std::string prompt = ReadPrompt(menu);
   SendContextOnce(menu, prompt);
 
   if (prompt != "Enter character name.") {
@@ -81,6 +91,13 @@ bool Process() {
     g_acceptDelay.Reset();
   }
   return true;
+}
+
+std::string DescribeStatus() {
+  auto *menu = GetOpenMenu();
+  if (!menu)
+    return {};
+  return ReadPrompt(menu) == "Enter character name." ? "Entering your character name." : "A text input prompt is open.";
 }
 
 } // namespace Menus::TextEditHandler

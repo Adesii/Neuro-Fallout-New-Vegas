@@ -5,6 +5,7 @@
 #include "Actions/Inventory/UnequipItemAction.hpp"
 #include "Actions/Inventory/UseItemAction.hpp"
 #include "Actions/PersistentActionSet.hpp"
+#include "Context/MenuContext.hpp"
 #include "Inventory/MenuItems.hpp"
 #include "Inventory/QuantityPrompt.hpp"
 #include "Menus/PipBoyHandler.hpp"
@@ -363,11 +364,18 @@ bool ObserveItem(const Execution &execution) {
   return false;
 }
 
-bool SendListing(int page, Inventory::ItemQueryType type, size_t total, std::vector<Inventory::ListedItem> items) {
+bool SendListing(int page, Inventory::ItemQueryType type, size_t total, std::vector<Inventory::ListedItem> items,
+                 bool opening = false) {
   const size_t first = static_cast<size_t>(page) * Inventory::kItemsPerPage;
-  std::ostringstream context;
-  context << "## Your inventory: Pip-Boy\n" << Inventory::FormatItemPage(type, page, total, items);
-  if (!NeuroSDK::SendContext(context.str().c_str(), true))
+  std::string message;
+  if (opening) {
+    message = Context::FormatPipBoyInventoryOpened(total == 0, Inventory::FormatItemPage(type, page, total, items));
+  } else {
+    std::ostringstream context;
+    context << "## Your inventory: Pip-Boy\n" << Inventory::FormatItemPage(type, page, total, items);
+    message = context.str();
+  }
+  if (!NeuroSDK::SendContext(message.c_str(), !opening))
     return false;
   g_listing.Replace(std::move(items), first + 1);
   return true;
@@ -378,7 +386,7 @@ bool PublishOpening() {
   // and never moves their category or selection; queries navigate visibly.
   return SendListing(0, Inventory::ItemQueryType::All,
                      Inventory::CountMenuItems(g_owner->itemList, Inventory::ItemQueryType::All),
-                     Inventory::ReadMenuItemPage(g_owner->itemList, Inventory::ItemQueryType::All, 0));
+                     Inventory::ReadMenuItemPage(g_owner->itemList, Inventory::ItemQueryType::All, 0), true);
 }
 
 bool PublishPage(const Execution &execution) {
@@ -593,6 +601,17 @@ void BuildActions() {
 } // namespace
 
 bool IsExecuting() { return !g_queue.empty(); }
+
+bool AwaitsDecision() { return IsActive() && g_announced && g_queue.empty(); }
+
+std::string DescribeStatus() {
+  if (!g_queue.empty())
+    return g_queue.front().query ? "Reading a page of your Pip-Boy inventory."
+                                 : "Performing an item action in your Pip-Boy inventory.";
+  if (IsActive() && !g_announced)
+    return "Opening your Pip-Boy inventory.";
+  return {};
+}
 
 void Reset() {
   g_actions.Unregister();

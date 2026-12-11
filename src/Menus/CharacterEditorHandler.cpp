@@ -10,13 +10,20 @@ namespace {
 constexpr auto kAdvanceDelay = std::chrono::milliseconds(500);
 ScopedState::Delay g_advanceDelay;
 
+RaceSexMenu *GetOpenMenu() {
+  auto *menu = RaceSexMenu::Get();
+  if (!menu || !menu->tile || !UIUtils::IsTopMenu(menu, Interface::RaceMenu))
+    return nullptr;
+  return menu;
+}
+
 } // namespace
 
 void Reset() { g_advanceDelay.Reset(); }
 
 bool Process() {
-  auto *menu = RaceSexMenu::Get();
-  if (!menu || !menu->tile || !UIUtils::IsTopMenu(menu, Interface::RaceMenu)) {
+  auto *menu = GetOpenMenu();
+  if (!menu) {
     Reset();
     return false;
   }
@@ -29,6 +36,12 @@ bool Process() {
     g_advanceDelay.Reset();
   }
   return true;
+}
+
+std::string DescribeStatus() {
+  if (GetOpenMenu())
+    return "Advancing through the character appearance screen.";
+  return {};
 }
 
 } // namespace Menus::CharacterEditorHandler

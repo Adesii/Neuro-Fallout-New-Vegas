@@ -87,7 +87,7 @@ std::string BuildSignature(const std::string &title, const std::string &text, co
 
 std::string BuildDescription(const std::string &title, const std::string &text,
                              const std::vector<PopupButton> &buttons) {
-  std::string description = "## Message popup\n";
+  std::string description = "## Message popup\nA message popup is open, pausing gameplay.\n\n";
   if (!title.empty())
     description += "**" + title + "**\n\n";
   description += text;
@@ -334,6 +334,22 @@ bool Process() {
   g_publishedSignature = signature;
   _MESSAGE("Opened choose_popup_option action window with %zu button(s)", buttons.size());
   return true;
+}
+
+std::string DescribeStatus() {
+  if (g_execution)
+    return "Selecting your chosen popup option.";
+  if (auto *menu = GetOpenMenu()) {
+    const std::string title = UIUtils::GetTileString(menu->titleTile);
+    const std::string text = UIUtils::GetTileString(menu->messageText);
+    const auto buttons = GetButtons(menu);
+    if (FindAutomaticButton(title, text, buttons) != nullptr)
+      return "Dismissing a game notification popup.";
+    if (!buttons.empty())
+      return "A message popup is open, waiting for your choice.";
+    return "A message popup is open.";
+  }
+  return {};
 }
 
 } // namespace Menus::MessagePopupHandler

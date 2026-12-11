@@ -27,6 +27,8 @@ add_executable(neuro_fnv_tests
     WalkerLogicTests.cpp
     DistanceTests.cpp
     IdlePokerTests.cpp
+    MenuContextTests.cpp
+    StatusReminderTests.cpp
     DamageTests.cpp
     LocationTests.cpp
     ObjectPriorityTests.cpp
@@ -52,6 +54,8 @@ add_executable(neuro_fnv_tests
     "${REPO}/src/Combat/DamageLogic.cpp"
     "${REPO}/src/Context/ContextGate.cpp"
     "${REPO}/src/Context/IdlePoker.cpp"
+    "${REPO}/src/Context/MenuContext.cpp"
+    "${REPO}/src/Context/StatusReminder.cpp"
     "${REPO}/src/Context/Greeting.cpp"
     "${REPO}/src/Context/Location.cpp"
     "${REPO}/src/Context/NameSearch.cpp"

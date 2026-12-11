@@ -2258,6 +2258,24 @@ uint32_t GetTargetFormId() { return g_state.hasCommand ? g_state.command.targetF
 
 std::string GetDescription() { return g_state.hasCommand ? g_state.command.description : std::string(); }
 
+std::string DescribeStatus() {
+  if (!g_state.hasCommand || g_state.command.owner == Owner::Combat)
+    return {};
+  switch (g_state.command.owner) {
+  case Owner::Quest:
+    return "Following quest route toward " + g_state.command.description + ".";
+  case Owner::Exploration:
+    return "Exploring toward " + g_state.command.description + ".";
+  case Owner::Object:
+    return std::string(g_state.command.intent == Intent::Interact ? "Walking to interact with " : "Walking toward ") +
+           g_state.command.description + ".";
+  case Owner::None:
+  case Owner::Combat:
+    return {};
+  }
+  return {};
+}
+
 void SetLookSuppressed(bool suppressed) { g_lookSuppressed = suppressed; }
 
 std::vector<Event> TakeEvents() {

@@ -129,7 +129,9 @@ bool CanFinish(MenuData *menu) {
 }
 
 std::string BuildState(MenuData *menu, const std::vector<SkillOption> &options) {
-  std::string state = "## Tag skills\nTagged slots: **" + std::to_string(GetMenuTrait(menu, "_CurrPoints")) + " of " +
+  std::string state = "## Tag skills\nYou are in the tag-skills character creation menu, not in gameplay.\n"
+                      "Tagged slots: **" +
+                      std::to_string(GetMenuTrait(menu, "_CurrPoints")) + " of " +
                       std::to_string(GetMenuTrait(menu, "_MaxPoints")) + "**.";
   state += "\n\n## Skills";
   for (size_t index = 0; index < options.size(); ++index) {
@@ -479,6 +481,14 @@ bool Process(bool unobstructed) {
   g_publishedSignature = signature;
   _MESSAGE("Opened tag-skill action window with %zu skill(s)", options.size());
   return true;
+}
+
+std::string DescribeStatus() {
+  if (g_execution)
+    return "Applying your tag-skill selection.";
+  if (auto *menu = CharacterGeneration::GetMenu(); menu && IsTopMenu(menu) && IsSkillMenu(menu))
+    return "On the tag-skills character creation screen, waiting for your choice.";
+  return {};
 }
 
 } // namespace Menus::CharGenHandler

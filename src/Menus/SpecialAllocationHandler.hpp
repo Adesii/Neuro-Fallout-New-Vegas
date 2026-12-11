@@ -9,6 +9,7 @@ namespace Menus::SpecialAllocationHandler {
 using SpecialValues = std::array<int, Special::kAttributeCount>;
 
 bool Process(bool unobstructed);
+std::string DescribeStatus();
 bool IsExecuting();
 bool ValidateAllocation(const SpecialValues &values, std::string &error);
 bool RevalidateAllocation(const SpecialValues &values, const void *expectedOwner, int expectedPage, int expectedTotal,

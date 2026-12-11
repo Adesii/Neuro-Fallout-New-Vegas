@@ -106,11 +106,12 @@ std::string BuildSpokenDialog(const char *heading, const std::vector<SpokenLine>
 }
 
 std::string BuildState(DialogMenu *menu, const std::vector<DialogOption> &options) {
+  const std::string speaker = UIUtils::GetTileString(menu ? menu->tile034 : nullptr);
   std::vector<SpokenLine> spoken = g_spokenSinceChoice;
   spoken.insert(spoken.end(), g_pendingSpeech.begin(), g_pendingSpeech.end());
-  std::string state = BuildSpokenDialog("Spoken dialog since the last choice", spoken);
+  std::string state = "You are in dialogue" + (speaker.empty() ? std::string() : " with " + speaker) +
+                      ", not in gameplay.\n\n" + BuildSpokenDialog("Spoken dialog since the last choice", spoken);
   if (spoken.empty()) {
-    const std::string speaker = UIUtils::GetTileString(menu ? menu->tile034 : nullptr);
     const std::string text = UIUtils::GetTileString(menu ? menu->tile038 : nullptr);
     if (!text.empty())
       state += "\n- " + (speaker.empty() ? std::string() : speaker + ": ") + "\"" + text + "\"";
@@ -371,6 +372,21 @@ bool Process(bool automationAllowed) {
   g_publishedSignature = signature;
   _MESSAGE("Opened select_dialog action window with %zu option(s)", options.size());
   return true;
+}
+
+std::string DescribeStatus() {
+  if (g_execution)
+    return "Selecting your chosen dialogue response.";
+  if (auto *menu = GetMenu(); IsTopMenu(menu)) {
+    const std::string speaker = UIUtils::GetTileString(menu->tile034);
+    const std::string subject = speaker.empty() ? std::string("In dialogue") : "In dialogue with " + speaker;
+    if (IsShowingText(menu))
+      return subject + (speaker.empty() ? "; listening while an NPC speaks." : "; listening while they speak.");
+    if (!GetOptions(menu).empty())
+      return subject + ", waiting for your dialogue choice.";
+    return subject + ".";
+  }
+  return {};
 }
 
 } // namespace Menus::DialogHandler

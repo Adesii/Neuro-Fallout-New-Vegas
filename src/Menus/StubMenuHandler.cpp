@@ -1,6 +1,7 @@
 #include "StubMenuHandler.hpp"
 #include "Actions/Menu/CloseMenuAction.hpp"
 #include "Actions/PersistentActionSet.hpp"
+#include "Context/MenuContext.hpp"
 #include "GameUI.h"
 #include "Menus/NativeExit.hpp"
 #include "Menus/Pacing.hpp"
@@ -162,19 +163,24 @@ bool Process() {
     UnregisterAll();
     return true;
   }
-  if (!g_announced) {
-    const std::string title = g_open->title;
-    g_announced =
-        NeuroSDK::SendContext(("## The " + title + " menu is open\nThe controls for the " + title +
-                               " menu are not implemented yet, so you cannot do anything else in it. The only thing "
-                               "you can do is close it with " +
-                               g_open->action + ".")
-                                  .c_str());
-  }
+  if (!g_announced)
+    g_announced = NeuroSDK::SendContext(Context::FormatStubMenuOpened(g_open->title).c_str(), false);
   if (g_announced)
     SetFor(*g_open).Register();
   AdvanceClose(*g_open);
   return true;
+}
+
+bool AwaitsDecision() { return g_open && g_actionable && g_announced && !g_close; }
+
+std::string ActiveTitle() { return g_open && g_actionable ? std::string(g_open->title) + " menu" : std::string(); }
+
+std::string DescribeStatus() {
+  if (g_open && g_close)
+    return "Closing the " + std::string(g_open->title) + " menu.";
+  if (g_open && g_actionable && !g_announced)
+    return "Opening the " + std::string(g_open->title) + " menu.";
+  return {};
 }
 
 Actions::PreparedAction PrepareClose(unsigned menuId) {

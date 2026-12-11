@@ -4,9 +4,12 @@
 #include <set>
 #include <vector>
 
+using Context::BusySignals;
 using Context::GreetingTimer;
 using Context::IdlePoker;
+using Context::IsBusy;
 using Context::PokeInput;
+using Context::WaitingScreen;
 
 namespace {
 
@@ -14,7 +17,8 @@ constexpr float kFrame = 0.1f;
 
 // Runs frames of `seconds` with the given flags and returns the number of pokes; stops at the first one if
 // `untilPoke` and reports the elapsed time through `elapsed`.
-int Run(IdlePoker &poker, float seconds, bool busy, bool acted = false, float *firstPokeAt = nullptr) {
+int Run(IdlePoker &poker, float seconds, bool busy, bool acted = false, float *firstPokeAt = nullptr,
+        WaitingScreen::Kind screenKind = WaitingScreen::Kind::None) {
   int pokes = 0;
   float time = 0.0f;
   for (int i = 0; i < static_cast<int>(seconds / kFrame + 0.5f); ++i) {
@@ -23,6 +27,7 @@ int Run(IdlePoker &poker, float seconds, bool busy, bool acted = false, float *f
     input.dt = kFrame;
     input.busy = busy;
     input.neuroActed = acted && i == 0;
+    input.screenKind = screenKind;
     if (poker.Update(input).poke) {
       if (pokes == 0 && firstPokeAt)
         *firstPokeAt = time;
@@ -33,12 +38,14 @@ int Run(IdlePoker &poker, float seconds, bool busy, bool acted = false, float *f
 }
 
 // Idle time until the next poke, starting right now.
-float UntilNextPoke(IdlePoker &poker, float limit = 120.0f) {
+float UntilNextPoke(IdlePoker &poker, float limit = 120.0f,
+                    WaitingScreen::Kind screenKind = WaitingScreen::Kind::None) {
   float time = 0.0f;
   while (time < limit) {
     time += kFrame;
     PokeInput input;
     input.dt = kFrame;
+    input.screenKind = screenKind;
     if (poker.Update(input).poke)
       return time;
   }
@@ -232,12 +239,17 @@ TEST("greeting timer: fires once every ten minutes and restarts when a greeting 
 }
 
 TEST("idle poke: a menu is busy, except one that waits on Neuro's decision (an open container)") {
-  using Context::BusySignals;
-  using Context::IsBusy;
   CHECK(!IsBusy(BusySignals{}));
+  CHECK(IsBusy(BusySignals{.gameplayActive = true}));
   CHECK(IsBusy(BusySignals{.menuBlocksGameplay = true}));
+  CHECK(IsBusy(BusySignals{.menuBlocksGameplay = true, .gameplayActive = true}));
   CHECK(!IsBusy(BusySignals{.menuBlocksGameplay = true, .menuAwaitsNeuro = true}));
+  // Paused Walker, combat or disabled controls under an open menu must not suppress pokes while waiting on Neuro.
+  CHECK(!IsBusy(BusySignals{.menuBlocksGameplay = true, .menuAwaitsNeuro = true, .gameplayActive = true}));
   CHECK(IsBusy(BusySignals{.menuBlocksGameplay = true, .menuAwaitsNeuro = true, .other = true}));
+  CHECK(
+      IsBusy(BusySignals{.menuBlocksGameplay = true, .menuAwaitsNeuro = true, .gameplayActive = true, .other = true}));
+  CHECK(IsBusy(BusySignals{.gameplayActive = true, .other = true}));
   CHECK(IsBusy(BusySignals{.other = true}));
 }
 
@@ -249,4 +261,102 @@ TEST("idle poke: after Neuro's walk opens a container that waits on her, she is 
   float at = 0.0f;
   CHECK_EQ(Run(poker, 2.0f, false, false, &at), 1);
   CHECK(at <= IdlePoker::kPostActionDelay + 2 * kFrame);
+}
+
+TEST("idle poke: a non-silent prompt at the end of a busy stretch suppresses the 1 s post-action poke") {
+  IdlePoker poker(41);
+  // Neuro triggers a walk or menu action, then waits while busy.
+  CHECK_EQ(Run(poker, 3.0f, true, true), 0);
+  // A non-silent opening message (or Walker failure) prompts her right as the busy stretch ends.
+  poker.NotifyPrompted();
+  // Busy ends and the decision screen awaits Neuro: no 1 s post-action poke should fire.
+  CHECK_EQ(Run(poker, 4.0f, false, false, nullptr, WaitingScreen::Kind::Container), 0);
+  // Normal idle interval (6-10 s total from NotifyPrompted / busy end) still fires afterward.
+  float at = -1.0f;
+  CHECK_EQ(Run(poker, 8.0f, false, false, &at, WaitingScreen::Kind::Container), 1);
+  CHECK(at + 4.0f >= IdlePoker::kFirstIntervalMin - 0.2f);
+}
+
+TEST("idle poke: WaitingScreen phrases match each screen, avoid backticks/ids and never repeat back to back") {
+  CHECK(IdlePoker::PhraseCount(WaitingScreen::Kind::None) >= 6);
+  CHECK_EQ(IdlePoker::PhraseCount(WaitingScreen::Kind::Container), 4u);
+  CHECK_EQ(IdlePoker::PhraseCount(WaitingScreen::Kind::PipBoyInventory), 4u);
+  CHECK_EQ(IdlePoker::PhraseCount(WaitingScreen::Kind::Menu), 4u);
+
+  for (std::size_t i = 0; i < IdlePoker::PhraseCount(WaitingScreen::Kind::None); ++i)
+    CHECK_EQ(IdlePoker::FormatPoke(i, {WaitingScreen::Kind::None, ""}), std::string(IdlePoker::Phrase(i)));
+
+  auto checkNoActionTextOrPlaceholders = [](const std::string &text) {
+    CHECK(!text.empty());
+    CHECK(text.find('`') == std::string::npos);
+    CHECK(text.find('_') == std::string::npos);
+    CHECK(text.find("<name>") == std::string::npos);
+  };
+
+  for (std::size_t i = 0; i < IdlePoker::PhraseCount(WaitingScreen::Kind::Container); ++i) {
+    const std::string named = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Container, "Footlocker"});
+    checkNoActionTextOrPlaceholders(named);
+    CHECK(named.find("Footlocker") != std::string::npos);
+
+    const std::string emptyName = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Container, ""});
+    checkNoActionTextOrPlaceholders(emptyName);
+    CHECK(emptyName.find("the container") != std::string::npos);
+
+    const std::string blankName = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Container, "   "});
+    checkNoActionTextOrPlaceholders(blankName);
+    CHECK(blankName.find("the container") != std::string::npos);
+  }
+
+  for (std::size_t i = 0; i < IdlePoker::PhraseCount(WaitingScreen::Kind::PipBoyInventory); ++i) {
+    const std::string text = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::PipBoyInventory, "Pip-Boy inventory"});
+    checkNoActionTextOrPlaceholders(text);
+    CHECK(text.find("Pip-Boy inventory") != std::string::npos);
+  }
+
+  for (std::size_t i = 0; i < IdlePoker::PhraseCount(WaitingScreen::Kind::Menu); ++i) {
+    const std::string named = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Menu, "Pip-Boy Stats tab"});
+    checkNoActionTextOrPlaceholders(named);
+    CHECK(named.find("Pip-Boy Stats tab") != std::string::npos);
+
+    const std::string emptyName = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Menu, ""});
+    checkNoActionTextOrPlaceholders(emptyName);
+    CHECK(emptyName.find("menu") != std::string::npos);
+
+    const std::string blankName = IdlePoker::FormatPoke(i, {WaitingScreen::Kind::Menu, "  "});
+    checkNoActionTextOrPlaceholders(blankName);
+    CHECK(blankName.find("menu") != std::string::npos);
+  }
+
+  // Never repeats back-to-back within each screen kind, and handles switching screenKind cleanly.
+  IdlePoker poker(53);
+  Run(poker, 1.0f, true);
+  const WaitingScreen::Kind kinds[] = {
+      WaitingScreen::Kind::None, WaitingScreen::Kind::Container, WaitingScreen::Kind::PipBoyInventory,
+      WaitingScreen::Kind::Menu, WaitingScreen::Kind::None,
+  };
+  for (const auto kind : kinds) {
+    std::set<std::size_t> seen;
+    std::size_t last = 1000;
+    for (int round = 0; round < 20; ++round) {
+      float time = 0.0f;
+      bool fired = false;
+      while (time < 100.0f) {
+        time += kFrame;
+        PokeInput input;
+        input.dt = kFrame;
+        input.screenKind = kind;
+        const auto out = poker.Update(input);
+        if (out.poke) {
+          CHECK(out.phrase < IdlePoker::PhraseCount(kind));
+          CHECK(out.phrase != last);
+          last = out.phrase;
+          seen.insert(out.phrase);
+          fired = true;
+          break;
+        }
+      }
+      CHECK(fired);
+    }
+    CHECK(seen.size() >= 3);
+  }
 }

@@ -7,10 +7,12 @@
 #include "CombatHandler.hpp"
 #include "Context/ContextGate.hpp"
 #include "Context/WireText.hpp"
+#include "GameUI.h"
 #include "GameplayHandler.hpp"
 #include "MenuHandler.hpp"
 #include "Menus/ContainerHandler.hpp"
 #include "Menus/PipBoyHandler.hpp"
+#include "Menus/StubMenuHandler.hpp"
 #include "Menus/VatsHandler.hpp"
 #include "StanceHandler.hpp"
 #include "Utils/DebugLog.hpp"
@@ -175,6 +177,8 @@ void NeuroSDK::MainLoop() {
     greetingPending = true;
     hasConnectedBefore = true;
     idlePoker.Reset();
+    statusReminder.Reset();
+    lastPokeSuppressionLog.clear();
     _MESSAGE("NeuroSDK connected; startup and action registration are being restored");
   }
 
@@ -210,10 +214,13 @@ void NeuroSDK::MainLoop() {
     Walker::Process();
 
   ProcessIdlePoke(frameSeconds, menuBlocksGameplay, neuroActed);
+  ProcessStatusReminder(frameSeconds, menuBlocksGameplay, neuroActed);
 }
 
 void NeuroSDK::ResetAutomation(bool connectionLost) {
   idlePoker.Reset();
+  statusReminder.Reset();
+  lastPokeSuppressionLog.clear();
   MenuHandler::Reset();
   GameplayHandler::Reset();
   CombatHandler::Reset();
@@ -268,19 +275,89 @@ void NeuroSDK::SendGreeting(float dt) {
 // The one owner of the idle timer: everything that makes "doing nothing" not idle is read here, after the handlers ran.
 void NeuroSDK::ProcessIdlePoke(float dt, bool menuBlocksGameplay, bool neuroActed) {
   auto *player = PlayerCharacter::GetSingleton();
-  const bool other = !GameplayHandler::IsReady() || !player || player->GetDead() || Walker::IsActive() ||
-                     CombatHandler::IsEngaged() || CombatHandler::IsInCombat() || Menus::PipBoyHandler::IsExecuting() ||
-                     Menus::VatsHandler::IsActive() || Actions::ActionWindow::ForceOutstanding() ||
-                     Actions::ActionRegistry::Get().HasPendingResults();
+  Context::WaitingScreen waitingScreen;
+  if (Menus::ContainerHandler::AwaitsDecision())
+    waitingScreen = {Context::WaitingScreen::Kind::Container, Menus::ContainerHandler::ActiveTitle()};
+  else if (Menus::PipBoyHandler::AwaitsDecision())
+    waitingScreen = Menus::PipBoyHandler::GetWaitingScreen();
+  else if (Menus::StubMenuHandler::AwaitsDecision())
+    waitingScreen = {Context::WaitingScreen::Kind::Menu, Menus::StubMenuHandler::ActiveTitle()};
+
+  const bool menuAwaitsNeuro = waitingScreen.kind != Context::WaitingScreen::Kind::None;
+  const bool controlsDisabled =
+      player &&
+      (player->pcControlFlags & (PlayerCharacter::kControlFlag_Movement | PlayerCharacter::kControlFlag_Look)) != 0;
+  const bool gameplayActive =
+      Walker::IsActive() || CombatHandler::IsEngaged() || CombatHandler::IsInCombat() || controlsDisabled;
+  const bool loading = Interface::IsLoadingMenuVisible() || Menu::IsMenuVisible(Interface::Loading);
+  const bool other = !GameplayHandler::IsReady() || !player || player->GetDead() || loading ||
+                     Menus::PipBoyHandler::IsExecuting() || Menus::VatsHandler::IsActive() ||
+                     Actions::ActionWindow::ForceOutstanding() || Actions::ActionRegistry::Get().HasPendingResults();
   const bool busy = Context::IsBusy({.menuBlocksGameplay = menuBlocksGameplay,
-                                     .menuAwaitsNeuro = Menus::ContainerHandler::AwaitsDecision(),
+                                     .menuAwaitsNeuro = menuAwaitsNeuro,
+                                     .gameplayActive = gameplayActive,
                                      .other = other});
-  const auto poke = idlePoker.Update({.dt = dt, .busy = busy, .neuroActed = neuroActed});
+
+  if (menuBlocksGameplay) {
+    std::string logState;
+    if (busy) {
+      logState = "suppressed top=" + std::to_string(Interface::GetTopMenuID()) +
+                 " awaits=" + std::to_string(menuAwaitsNeuro ? 1 : 0) +
+                 " ready=" + std::to_string(GameplayHandler::IsReady() ? 1 : 0) +
+                 " loading=" + std::to_string(loading ? 1 : 0) +
+                 " pipExec=" + std::to_string(Menus::PipBoyHandler::IsExecuting() ? 1 : 0) +
+                 " vats=" + std::to_string(Menus::VatsHandler::IsActive() ? 1 : 0) +
+                 " force=" + std::to_string(Actions::ActionWindow::ForceOutstanding() ? 1 : 0) +
+                 " pending=" + std::to_string(Actions::ActionRegistry::Get().HasPendingResults() ? 1 : 0);
+    } else {
+      logState = "active kind=" + std::to_string(static_cast<int>(waitingScreen.kind)) + " name=" + waitingScreen.name;
+    }
+    if (logState != lastPokeSuppressionLog) {
+      lastPokeSuppressionLog = logState;
+      _DMESSAGE("Idle poker in menu: %s", logState.c_str());
+    }
+  } else {
+    lastPokeSuppressionLog.clear();
+  }
+
+  const auto poke =
+      idlePoker.Update({.dt = dt, .busy = busy, .neuroActed = neuroActed, .screenKind = waitingScreen.kind});
   if (!poke.poke)
     return;
-  const char *phrase = Context::IdlePoker::Phrase(poke.phrase);
-  _DMESSAGE("Idle poke (repeat %d, next after %.0f s)", idlePoker.Repeats(), idlePoker.Threshold());
-  SendContext(phrase, false);
+  const std::string phrase = Context::IdlePoker::FormatPoke(poke.phrase, waitingScreen);
+  _DMESSAGE("Idle poke (repeat %d, next after %.0f s): %s", idlePoker.Repeats(), idlePoker.Threshold(), phrase.c_str());
+  SendContext(phrase.c_str(), false);
+}
+
+void NeuroSDK::ProcessStatusReminder(float dt, bool menuBlocksGameplay, bool neuroActed) {
+  if (neuroActed)
+    statusReminder.NotifyActivity();
+
+  std::string status;
+  if (Interface::IsLoadingMenuVisible() || Menu::IsMenuVisible(Interface::Loading)) {
+    status = "The game is loading.";
+  } else if (GameplayHandler::IsReady()) {
+    std::string menuStatus = MenuHandler::DescribeStatus();
+    if (!menuStatus.empty()) {
+      status = std::move(menuStatus);
+    } else if (!menuBlocksGameplay) {
+      if (auto *player = PlayerCharacter::GetSingleton(); player && !player->GetDead()) {
+        if ((player->pcControlFlags & (PlayerCharacter::kControlFlag_Movement | PlayerCharacter::kControlFlag_Look)) !=
+            0) {
+          status = "Waiting for a scripted scene or cutscene; your controls are temporarily disabled.";
+        } else if (std::string combatStatus = CombatHandler::DescribeStatus(); !combatStatus.empty()) {
+          status = std::move(combatStatus);
+        } else {
+          status = Walker::DescribeStatus();
+        }
+      }
+    }
+  }
+
+  if (auto message = statusReminder.Update(dt, status)) {
+    _DMESSAGE("Periodic status reminder: %s", status.c_str());
+    SendContext(message->c_str(), true);
+  }
 }
 
 bool NeuroSDK::SendContext(const char *rawMessage, bool silent) {
@@ -319,9 +396,12 @@ bool NeuroSDK::SendContext(const char *rawMessage, bool silent) {
 
   _DMESSAGE("Sending context message: %s", message);
   const bool sent = sdk->SendSDKMessage(context_message);
-  // She was just prompted, so a nudge now would only repeat it.
-  if (sent && !silent)
-    sdk->idlePoker.NotifyPrompted();
+  if (sent) {
+    sdk->statusReminder.NotifyActivity();
+    // She was just prompted, so a nudge now would only repeat it.
+    if (!silent)
+      sdk->idlePoker.NotifyPrompted();
+  }
   return sent;
 }
 
@@ -350,7 +430,10 @@ bool NeuroSDK::RegisterActions(const std::vector<Actions::Definition> &definitio
   neurosdk_message_t message{};
   message.kind = NeuroSDK_MessageKind_ActionsRegister;
   message.value.actions_register = {.actions = actions.data(), .actions_len = static_cast<int>(actions.size())};
-  return NeuroSDK::GetSingleton().SendSDKMessage(message);
+  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
+  if (sent)
+    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
+  return sent;
 }
 
 bool NeuroSDK::UnregisterActions(const std::vector<std::string> &names) {
@@ -368,7 +451,10 @@ bool NeuroSDK::UnregisterActions(const std::vector<std::string> &names) {
   message.kind = NeuroSDK_MessageKind_ActionsUnregister;
   message.value.actions_unregister = {.action_names = actionNames.data(),
                                       .action_names_len = static_cast<int>(actionNames.size())};
-  return NeuroSDK::GetSingleton().SendSDKMessage(message);
+  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
+  if (sent)
+    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
+  return sent;
 }
 
 bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::string &rawQuery,
@@ -408,7 +494,10 @@ bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::st
                                  .action_names = actionNames.data(),
                                  .action_names_len = static_cast<int>(actionNames.size()),
                                  .priority = sdkPriority};
-  return NeuroSDK::GetSingleton().SendSDKMessage(message);
+  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
+  if (sent)
+    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
+  return sent;
 }
 
 bool NeuroSDK::SendActionResult(const std::string &id, bool success, const std::string &rawMessage) {
@@ -424,7 +513,10 @@ bool NeuroSDK::SendActionResult(const std::string &id, bool success, const std::
                                  .success = success,
                                  .message =
                                      resultMessage.empty() ? DEFAULT_EMPTY : const_cast<char *>(resultMessage.c_str())};
-  return NeuroSDK::GetSingleton().SendSDKMessage(message);
+  const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
+  if (sent)
+    NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
+  return sent;
 }
 
 bool NeuroSDK::SendSDKMessage(neurosdk_message_t &message) {
