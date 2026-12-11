@@ -126,7 +126,7 @@ bool MatchesSelection(const SelectionSnapshot &snapshot, MessageMenu *menu, cons
 }
 
 void CloseWindow() {
-  if (g_window && g_window->End())
+  if (g_window && g_window->Cancel())
     g_window.reset();
 }
 
@@ -279,11 +279,13 @@ bool Process() {
   const std::string text = UIUtils::GetTileString(menu->messageText);
   const auto buttons = GetButtons(menu);
   const std::string signature = BuildSignature(title, text, buttons);
+  Tile *known = buttons.empty() ? nullptr : FindAutomaticButton(title, text, buttons);
 
   if (!g_context.IsCurrent(menu, signature)) {
-    // Observed popups are logged so the known-popup table can be extended from real play.
-    // The text alone does not require a reaction: choosing a button is prompted by the forced action below.
-    if (!NeuroSDK::SendContext(BuildDescription(title, text, buttons).c_str(), true))
+    // Manual popups deliver BuildDescription via actions/force.state, so only automatic or buttonless popups send
+    // a standalone context message (avoiding back-to-back duplicate popup text and permanent ephemeral option indices).
+    const bool needsContext = buttons.empty() || known != nullptr;
+    if (needsContext && !NeuroSDK::SendContext(BuildDescription(title, text, buttons).c_str(), true))
       return true;
     g_context.Commit(menu, signature);
     std::string labels;
@@ -293,20 +295,20 @@ bool Process() {
              labels.c_str());
   }
 
-  if (Actions::ActionRegistry::Get().HasPendingResult("choose_popup_option"))
-    return true;
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Ended)
     g_window.reset();
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Closing) {
     CloseWindow();
     return true;
   }
+  if (Actions::ActionRegistry::Get().HasPendingResult("choose_popup_option"))
+    return true;
 
   if (buttons.empty()) {
     CloseWindow();
     return true;
   }
-  if (auto *known = FindAutomaticButton(title, text, buttons)) {
+  if (known) {
     CloseWindow();
     menu->buttonList.SetSelectedTile(known);
     if (g_acceptDelay.Ready(menu, signature, kAcceptDelay) && UIUtils::ClickTile(menu, known))

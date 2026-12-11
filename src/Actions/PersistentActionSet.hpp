@@ -14,6 +14,8 @@ public:
   // reset (reconnect, load) so the set is restored at once. `now` is a test seam.
   bool Register(ScopedState::Clock::time_point now = ScopedState::Clock::now());
   bool Unregister();
+  // Drops local bindings without sending actions/unregister (for disconnect resets where startup clears server state).
+  void Abandon();
   // Registers when `wanted`, otherwise unregisters: the per-frame "should this set be published now" tail of a handler.
   void Sync(bool wanted) {
     if (wanted)

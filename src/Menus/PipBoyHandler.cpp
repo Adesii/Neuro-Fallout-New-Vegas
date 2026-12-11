@@ -162,9 +162,12 @@ bool IsExecuting() {
   return IsTransitioning() || InventoryHandler::IsExecuting();
 }
 
-void Reset() {
-  InventoryHandler::Reset();
-  g_actions.Unregister();
+void Reset(bool connectionLost) {
+  InventoryHandler::Reset(connectionLost);
+  if (connectionLost)
+    g_actions.Abandon();
+  else
+    g_actions.Unregister();
   g_transition.reset();
   g_announcedTab.reset();
   g_observedOpen = false;

@@ -876,13 +876,18 @@ void Process(bool gameplayBlocked) {
     ProcessCombatContext(player, deltaTime);
 }
 
-void Reset() {
+void Reset(bool connectionLost) {
   ReleaseInputs();
   g_engagement.End();
   g_wasEngaged = false;
   Walker::SetLookSuppressed(false);
-  g_worldActions.Unregister();
-  g_stopActions.Unregister();
+  if (connectionLost) {
+    g_worldActions.Abandon();
+    g_stopActions.Abandon();
+  } else {
+    g_worldActions.Unregister();
+    g_stopActions.Unregister();
+  }
   g_gameplayBlocked = true;
   g_enemies.clear();
   g_target = {};
@@ -974,20 +979,26 @@ std::string BuildPlayerStatus() {
   return text.str();
 }
 
-void QueryEnemies() {
+Actions::PreparedAction PrepareQueryEnemies() {
+  std::string error;
+  if (!GameplayHandler::ValidateGameplayAction(error))
+    return Actions::PreparedAction::Failure(std::move(error));
   auto *player = PlayerCharacter::GetSingleton();
   if (!player)
-    return;
-  RefreshEnemies(player);
+    return Actions::PreparedAction::Failure("Enemy information is unavailable right now.");
+
+  auto catalog = ScanEnemies(player, true);
+  for (size_t index = 0; index < catalog.size(); ++index)
+    catalog[index].id = static_cast<int>(index + 1);
 
   std::ostringstream context;
   context << "## Nearby enemies";
-  if (g_enemies.empty()) {
+  if (catalog.empty()) {
     context << "\n- None found nearby.";
   } else {
     context << "\nHostile actors are listed first. Neutral actors are not fighting you, but you may attack them if "
                "you choose. Explicitly friendly actors are never listed.";
-    for (const auto &entry : g_enemies) {
+    for (const auto &entry : catalog) {
       context << "\n- `" << entry.id << "` - **" << Combat::DispositionName(entry.disposition) << "** - "
               << entry.target.name << " - health " << Combat::FormatFraction(entry.health, entry.maxHealth) << " - "
               << Units::FormatDistance(entry.distance) << " away - "
@@ -999,7 +1010,11 @@ void QueryEnemies() {
     }
   }
   context << "\n\n" << BuildPlayerStatus();
-  NeuroSDK::SendContext(context.str().c_str(), true);
+  return Actions::PreparedAction::Success([catalog = std::move(catalog)]() mutable { g_enemies = std::move(catalog); },
+                                          Actions::Revalidator([](std::string &revalidationError) {
+                                            return GameplayHandler::ValidateGameplayAction(revalidationError);
+                                          }),
+                                          context.str());
 }
 
 bool ResolveEnemy(int id, TargetSelection &selection, std::string &error) {

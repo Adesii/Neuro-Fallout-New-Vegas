@@ -20,12 +20,9 @@ const Definition &QueryNearbyAction::GetDefinition() const { return kDefinition;
 PreparedAction QueryNearbyAction::Validate(const Request &request) {
   std::string error;
   auto query = Nearby::ParseListQuery(request.data, error);
-  if (!query || !GameplayHandler::ValidateGameplayAction(error))
+  if (!query)
     return PreparedAction::Failure(std::move(error));
-  return PreparedAction::Success([page = query->page]() { GameplayHandler::QueryNearby(page, {}); },
-                                 Revalidator([](std::string &revalidationError) {
-                                   return GameplayHandler::ValidateGameplayAction(revalidationError);
-                                 }));
+  return GameplayHandler::PrepareQueryNearby(query->page, {});
 }
 
 } // namespace Actions::Gameplay

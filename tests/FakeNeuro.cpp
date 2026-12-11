@@ -51,7 +51,7 @@ void ResetWorld() {
 
 } // namespace Fake
 
-bool NeuroSDK::SendContext(const char *message, bool silent) {
+bool NeuroSDK::SendContext(const char *message, bool silent, bool) {
   // The real transport refuses a null, empty or blank message (and "[]") and sends nothing while disconnected.
   if (!Fake::State().connected || !message ||
       Context::ContextGate().Check(message, silent) == Context::ContextGate::Verdict::Empty)

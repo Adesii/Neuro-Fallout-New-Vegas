@@ -411,11 +411,11 @@ std::vector<ObjectEntry> ScanObjects(float radius, const std::unordered_set<uint
   return objects;
 }
 
-void BuildQuestCatalog() {
-  g_quests.clear();
+std::vector<QuestEntry> BuildQuestCatalogEntries() {
+  std::vector<QuestEntry> quests;
   auto *player = PlayerCharacter::GetSingleton();
   if (!player)
-    return;
+    return quests;
 
   for (auto objectiveIter = player->questObjectiveList.Begin(); !objectiveIter.End(); ++objectiveIter) {
     auto *objective = objectiveIter.Get();
@@ -448,17 +448,18 @@ void BuildQuestCatalog() {
         }
       }
       entry.rank = Quests::CategoryRank(category.kind);
-      g_quests.push_back(std::move(entry));
+      quests.push_back(std::move(entry));
     }
   }
 
   // The same order query_quests shows them in (grouped by quest), so the ids read top to bottom.
-  std::sort(g_quests.begin(), g_quests.end(), [](const QuestEntry &left, const QuestEntry &right) {
+  std::sort(quests.begin(), quests.end(), [](const QuestEntry &left, const QuestEntry &right) {
     return Quests::ListedBefore({left.rank, left.priority, left.questFormId, left.objectiveId, left.targetFormId},
                                 {right.rank, right.priority, right.questFormId, right.objectiveId, right.targetFormId});
   });
-  for (size_t index = 0; index < g_quests.size(); ++index)
-    g_quests[index].id = static_cast<int>(index + 1);
+  for (size_t index = 0; index < quests.size(); ++index)
+    quests[index].id = static_cast<int>(index + 1);
+  return quests;
 }
 
 // Says where the objective is and what it takes to get there. Distances are straight-line; for another area the
@@ -662,7 +663,7 @@ bool RevalidateQuestTarget(const QuestSelection &selection, std::string &error) 
 }
 
 void CloseConfirmWindow() {
-  if (g_confirmWindow && g_confirmWindow->End())
+  if (g_confirmWindow && g_confirmWindow->Cancel())
     g_confirmWindow.reset();
 }
 
@@ -937,13 +938,22 @@ bool ValidateGameplayAction(std::string &error) {
   return true;
 }
 
-void Reset() {
-  // Unbind immediately and retain failed unregisters for retry, including across reconnects.
-  g_worldActions.Unregister();
-  g_questActions.Unregister();
-  g_moveActions.Unregister();
+void Reset(bool connectionLost) {
+  // Unbind immediately; on disconnect startup clears server state, so abandon without queuing spurious unregisters.
+  if (connectionLost) {
+    g_worldActions.Abandon();
+    g_questActions.Abandon();
+    g_moveActions.Abandon();
+  } else {
+    g_worldActions.Unregister();
+    g_questActions.Unregister();
+    g_moveActions.Unregister();
+  }
   if (g_confirmWindow) {
-    g_confirmWindow->Release();
+    if (connectionLost)
+      g_confirmWindow->Abandon();
+    else
+      g_confirmWindow->Release();
     g_confirmWindow.reset();
   }
   g_courseChange.Reset();
@@ -1052,10 +1062,13 @@ std::optional<Quests::SelectedQuest> ReadSelectedQuest() {
 
 } // namespace
 
-void QueryQuests() {
-  BuildQuestCatalog();
+Actions::PreparedAction PrepareQueryQuests() {
+  std::string error;
+  if (!ValidateQuestAction(error))
+    return Actions::PreparedAction::Failure(std::move(error));
+  auto catalog = BuildQuestCatalogEntries();
   std::vector<Quests::Row> rows;
-  rows.reserve(g_quests.size());
+  rows.reserve(catalog.size());
   std::unordered_set<uint64_t> listedObjectives;
   const auto objectiveKey = [](uint32_t questFormId, uint32_t objectiveId) {
     return (static_cast<uint64_t>(questFormId) << 32) | objectiveId;
@@ -1073,7 +1086,7 @@ void QueryQuests() {
               category.label.c_str());
     return categories.emplace(formId, category).first->second;
   };
-  for (const auto &entry : g_quests) {
+  for (const auto &entry : catalog) {
     auto *quest = LookupQuest(entry.questFormId);
     rows.push_back({{entry.rank, entry.priority, entry.questFormId, entry.objectiveId, entry.targetFormId},
                     QuestName(quest),
@@ -1107,7 +1120,11 @@ void QueryQuests() {
     }
   }
 
-  NeuroSDK::SendContext(Quests::BuildQuestListing(ReadSelectedQuest(), std::move(rows)).c_str(), true);
+  std::string listing = Quests::BuildQuestListing(ReadSelectedQuest(), std::move(rows));
+  return Actions::PreparedAction::Success(
+      [catalog = std::move(catalog)]() mutable { g_quests = std::move(catalog); },
+      Actions::Revalidator([](std::string &revalidationError) { return ValidateQuestAction(revalidationError); }),
+      std::move(listing));
 }
 
 bool ValidateQuestSelection(int id, QuestSelection &selection, std::string &error) {
@@ -1340,7 +1357,10 @@ void DoCurrentQuest(const QuestSelection &selection) {
   }
 }
 
-void QueryNearby(int page, const std::string &search) {
+Actions::PreparedAction PrepareQueryNearby(int page, const std::string &search) {
+  std::string error;
+  if (!ValidateGameplayAction(error))
+    return Actions::PreparedAction::Failure(std::move(error));
   auto scanned = ScanObjects(kNearbyRadius, CollectQuestTargetIds());
   std::vector<Objects::Candidate> candidates;
   candidates.reserve(scanned.size());
@@ -1350,24 +1370,25 @@ void QueryNearby(int page, const std::string &search) {
 
   // Every ranked object keeps an id, not only the page shown: ids follow the ranking, so the same surroundings give
   // the same ids on every page and in every search, and an id from page 2 or a search result stays usable.
-  g_objects.clear();
+  std::vector<ObjectEntry> catalog;
+  catalog.reserve(candidates.size());
   for (const auto &candidate : candidates) {
     auto found = std::find_if(scanned.begin(), scanned.end(),
                               [&](const ObjectEntry &entry) { return entry.referenceFormId == candidate.formId; });
-    g_objects.push_back(std::move(*found));
-    g_objects.back().id = static_cast<int>(g_objects.size());
+    catalog.push_back(std::move(*found));
+    catalog.back().id = static_cast<int>(catalog.size());
   }
 
   std::vector<Nearby::Entry> entries;
-  entries.reserve(g_objects.size());
-  for (const auto &entry : g_objects)
+  entries.reserve(catalog.size());
+  for (const auto &entry : catalog)
     entries.push_back({entry.name, Objects::CategoryName(entry.category)});
   const auto selected = Nearby::Select(entries, search);
   const auto shown = Nearby::PageSlice(selected, page);
 
   std::ostringstream context;
   context << "## Nearby objects";
-  if (g_objects.empty()) {
+  if (catalog.empty()) {
     context << "\n- None found in the loaded area.";
   } else if (selected.empty()) {
     context << "\n- " << Nearby::NoMatchNote(search);
@@ -1375,7 +1396,7 @@ void QueryNearby(int page, const std::string &search) {
     context << "\n- " << Nearby::MissingPageNote(page, selected.size(), search);
   } else {
     for (const size_t index : shown) {
-      const auto &entry = g_objects[index];
+      const auto &entry = catalog[index];
       context << "\n- `" << entry.id << "` - **" << Objects::CategoryName(entry.category) << "** - " << entry.name
               << " - " << Units::FormatDistance(entry.distance) << (entry.questTarget ? " - quest target" : "");
     }
@@ -1383,7 +1404,10 @@ void QueryNearby(int page, const std::string &search) {
     if (!note.empty())
       context << "\n\n" << note;
   }
-  NeuroSDK::SendContext(context.str().c_str(), true);
+  return Actions::PreparedAction::Success(
+      [catalog = std::move(catalog)]() mutable { g_objects = std::move(catalog); },
+      Actions::Revalidator([](std::string &revalidationError) { return ValidateGameplayAction(revalidationError); }),
+      context.str());
 }
 
 bool ValidateObjectSelection(int id, ObjectSelection &selection, std::string &error) {

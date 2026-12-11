@@ -132,7 +132,7 @@ bool PublishItems(bool own, int page, Inventory::ItemQueryType type, bool openin
     context << "\n" << Inventory::FormatItemPage(type, page, count, listed);
     message = context.str();
   }
-  if (!NeuroSDK::SendContext(message.c_str(), !opening))
+  if (!NeuroSDK::SendContext(message.c_str(), !opening, !opening))
     return false;
   Listing(own).Replace(std::move(listed), first + 1);
   return true;
@@ -357,11 +357,14 @@ void AdvanceClose() {
 
 } // namespace
 
-void Reset() {
+void Reset(bool connectionLost) {
   g_close.reset();
   g_pendingQuery.reset();
   g_publishRetry.Reset();
-  g_actions.Unregister();
+  if (connectionLost)
+    g_actions.Abandon();
+  else
+    g_actions.Unregister();
   g_owner = nullptr;
   g_containerId = 0;
   ++g_session;

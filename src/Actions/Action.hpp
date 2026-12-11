@@ -39,7 +39,8 @@ struct PreparedAction {
 
   static PreparedAction Failure(std::string message);
   static PreparedAction Success(std::function<void()> execute,
-                                std::function<std::optional<std::string>()> revalidate = {});
+                                std::function<std::optional<std::string>()> revalidate = {},
+                                std::string resultMessage = {});
 };
 
 // Turns "is this still valid, and if not why" (`check(error)` returns true while valid) into the revalidation callback

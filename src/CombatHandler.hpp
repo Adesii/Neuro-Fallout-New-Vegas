@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Actions/Action.hpp"
 #include "Combat/CombatLogic.hpp"
 #include <cstdint>
 #include <string>
@@ -19,7 +20,7 @@ struct TargetSelection {
 };
 
 void Process(bool gameplayBlocked);
-void Reset();
+void Reset(bool connectionLost = false);
 // Registers the OnHit listener that attributes damage to the player. Once xNVSE's events exist (DeferredInit).
 void InstallHitEvent();
 bool IsEngaged();
@@ -28,7 +29,7 @@ bool IsInCombat();
 // True for an actor that is explicitly friendly (ally/friend relation or teammate) and not fighting the player.
 bool IsExplicitlyFriendly(TESObjectREFR *ref);
 
-void QueryEnemies();
+Actions::PreparedAction PrepareQueryEnemies();
 // Resolves an id from the last query_enemies. Fails for stale ids, dead and explicitly friendly actors.
 bool ResolveEnemy(int id, TargetSelection &selection, std::string &error);
 

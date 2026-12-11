@@ -8,6 +8,7 @@ namespace Actions {
 namespace {
 
 ActionWindow *g_forcedWindow = nullptr;
+ScopedState::Clock::time_point g_cancelledForceUntil{};
 
 } // namespace
 
@@ -21,6 +22,8 @@ ActionWindow::~ActionWindow() {
 }
 
 bool ActionWindow::ForceOutstanding() { return g_forcedWindow != nullptr; }
+
+void ActionWindow::ResetForceCooldown() { g_cancelledForceUntil = {}; }
 
 ActionWindow &ActionWindow::Add(std::unique_ptr<IAction> action) {
   if (m_state == State::Building && action)
@@ -39,7 +42,7 @@ ActionWindow &ActionWindow::SetForce(std::string query, std::string state, Neuro
   return *this;
 }
 
-bool ActionWindow::Register() {
+bool ActionWindow::Register(ScopedState::Clock::time_point now) {
   if (m_state != State::Building || m_actions.empty()) {
     _WARNING("ActionWindow registration rejected in state %d with %zu actions", static_cast<int>(m_state),
              m_actions.size());
@@ -70,6 +73,11 @@ bool ActionWindow::Register() {
   if (!m_forceQuery.empty()) {
     if (g_forcedWindow && g_forcedWindow != this) {
       _WARNING("ActionWindow cannot register while another force is active");
+      m_state = State::Faulted;
+      return false;
+    }
+    if (g_cancelledForceUntil != ScopedState::Clock::time_point{} && now < g_cancelledForceUntil) {
+      _DMESSAGE("ActionWindow deferring force registration while previous force cancellation settles");
       m_state = State::Faulted;
       return false;
     }
@@ -132,6 +140,14 @@ bool ActionWindow::End() {
     _MESSAGE("ActionWindow unregistered %zu action(s)", names.size());
   }
   return sent;
+}
+
+bool ActionWindow::Cancel(ScopedState::Clock::time_point now) {
+  const bool wasActiveForce = m_ownsForce && m_state == State::Forced;
+  const bool ended = End();
+  if (wasActiveForce)
+    g_cancelledForceUntil = now + kCancelledForceCooldown;
+  return ended;
 }
 
 void ActionWindow::Abandon() {

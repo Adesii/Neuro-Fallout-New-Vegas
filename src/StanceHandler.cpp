@@ -77,9 +77,12 @@ void Process(bool gameplayBlocked) {
   }
 }
 
-void Reset() {
+void Reset(bool connectionLost) {
   CancelPending();
-  g_actions.Unregister();
+  if (connectionLost)
+    g_actions.Abandon();
+  else
+    g_actions.Unregister();
 }
 
 bool ValidateCrouchToggle(std::string &error) {

@@ -207,7 +207,7 @@ std::string BuildState(Menu *menu) {
 void CloseWindow() {
   if (!g_window)
     return;
-  if (g_window->End())
+  if (g_window->Cancel())
     g_window.reset();
 }
 

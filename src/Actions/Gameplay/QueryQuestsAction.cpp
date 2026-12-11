@@ -19,12 +19,9 @@ const Definition &QueryQuestsAction::GetDefinition() const { return kDefinition;
 
 PreparedAction QueryQuestsAction::Validate(const Request &request) {
   std::string error;
-  if (!ActionData::ValidateNoParameters(request.data, error) || !GameplayHandler::ValidateQuestAction(error))
+  if (!ActionData::ValidateNoParameters(request.data, error))
     return PreparedAction::Failure(std::move(error));
-  return PreparedAction::Success([]() { GameplayHandler::QueryQuests(); },
-                                 Revalidator([](std::string &revalidationError) {
-                                   return GameplayHandler::ValidateQuestAction(revalidationError);
-                                 }));
+  return GameplayHandler::PrepareQueryQuests();
 }
 
 } // namespace Actions::Gameplay

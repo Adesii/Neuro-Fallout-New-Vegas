@@ -15,7 +15,7 @@ enum class Tab { Stats, Items, Data };
 using Pacing::Clock;
 using Pacing::kStepDelay;
 
-void Reset();
+void Reset(bool connectionLost = false);
 bool Process();
 bool IsOpen();
 bool IsActive(Tab tab);

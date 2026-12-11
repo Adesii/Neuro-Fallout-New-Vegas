@@ -77,16 +77,28 @@ bool PersistentActionSet::Unregister() {
     m_state = State::Closing;
   }
 
+  // Never unregister a name that another active handler has already rebound and registered (e.g. query_own_items
+  // shared between ContainerHandler and InventoryHandler if a previous Closing retry lagged behind).
   std::vector<std::string> names;
   names.reserve(m_actions.size());
-  for (const auto &action : m_actions)
-    names.push_back(action->GetDefinition().name);
-  if (!NeuroSDK::UnregisterActions(names))
+  for (const auto &action : m_actions) {
+    const auto &name = action->GetDefinition().name;
+    if (!ActionRegistry::Get().IsBound(name))
+      names.push_back(name);
+  }
+  if (!names.empty() && !NeuroSDK::UnregisterActions(names))
     return false;
 
   m_state = State::Unregistered;
   _MESSAGE("PersistentActionSet unregistered %zu action(s)", names.size());
   return true;
+}
+
+void PersistentActionSet::Abandon() {
+  for (const auto &action : m_actions)
+    ActionRegistry::Get().Unbind(*action);
+  m_state = State::Unregistered;
+  m_retry.Reset();
 }
 
 } // namespace Actions

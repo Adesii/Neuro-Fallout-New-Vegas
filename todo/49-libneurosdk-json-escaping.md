@@ -39,3 +39,25 @@ JSON-escaped first (`WireText::ToJsonStringBody`). See the note in `.claude/skil
 ## Done when
 The fork escapes all strings into valid JSON, the submodule is bumped, and a container holding "Tæles of Chivalrie"
 sends its listing without a server error, with the workaround reduced to the Windows-1252 conversion.
+
+## Additional upstream libneurosdk bugs (audit, 2026-12-12)
+Found while auditing `libs/libneurosdk/src/neurosdk.c` (pinned at `355a4a4`) against `VedalAI/neuro-sdk` (`0cad33a`);
+none of these can be fixed inside this repo while `libs/libneurosdk` stays read-only:
+1. **`speech_finished` / `actions/reregister_all` / unknown S2C commands trigger sticky disconnect (`neurosdk.c:304-313, 512, 670-674`):**
+   `parse_s2c_json` only accepts `"action"` and `"startup"`, returning `NeuroSDK_UnknownCommand` for anything else
+   (violating `SPECIFICATION.md:33-34` and breaking on the standard `speech_finished` S2C command and `Randy`'s
+   `actions/reregister_all`). Worse, `neurosdk_context_poll` never clears `context->conn_err`, so the error is sticky
+   and forces a full reconnect.
+2. **Valid incoming UTF-8 rejected as `NeuroSDK_ReceivedBinary` (`neurosdk.c:502-509`):**
+   `MG_EV_WS_MSG` checks `!isprint((unsigned char)buf[i]) && !isspace(...)` instead of the WebSocket binary opcode
+   flag (`wm->flags & 0x0F`), so any multi-byte UTF-8 character from Neuro triggers a sticky `NeuroSDK_ReceivedBinary`
+   error and disconnect.
+3. **Unescaped `action/result.id` (`neurosdk.c:1003`):**
+   Formatted directly into `"id":"%s"` without `escape_string`. Worked around in `src/NeuroSDK.cpp` via
+   `WireText::ToJsonStringBody(id)` (drop alongside the `query` workaround once fixed upstream).
+4. **Silent mid-send disconnects (`neurosdk.c:1035-1038`):**
+   `neurosdk_context_send` runs `mg_mgr_poll` twice and returns `NeuroSDK_None` without surfacing `conn_err` or a
+   disconnect triggered during those polls.
+5. **Memory leaks on destroy/reconnect (`neurosdk.c:360-383, 630-648`):**
+   `neurosdk_context_destroy` does not free `session_id`, `character_id`, `character_display_name`, or queued
+   `pending_messages` strings.

@@ -8,7 +8,7 @@
 // entry with a real handler (and delete it from the table) when that menu is implemented.
 namespace Menus::StubMenuHandler {
 
-void Reset();
+void Reset(bool connectionLost = false);
 // True while a stubbed menu is open (gameplay stays blocked).
 bool Process();
 bool AwaitsDecision();

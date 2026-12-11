@@ -79,10 +79,15 @@ Actions::PersistentActionSet &SetFor(const Entry &entry) {
   return *slot;
 }
 
-void UnregisterAll() {
-  for (auto &set : g_sets)
-    if (set)
+void UnregisterAll(bool connectionLost = false) {
+  for (auto &set : g_sets) {
+    if (!set)
+      continue;
+    if (connectionLost)
+      set->Abandon();
+    else
       set->Unregister();
+  }
 }
 
 const Entry *FindOpenEntry() {
@@ -136,8 +141,8 @@ void Leave() {
 
 } // namespace
 
-void Reset() {
-  UnregisterAll();
+void Reset(bool connectionLost) {
+  UnregisterAll(connectionLost);
   g_open = nullptr;
   g_actionable = false;
   g_announced = false;

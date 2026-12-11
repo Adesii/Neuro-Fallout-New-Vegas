@@ -206,13 +206,16 @@ void NeuroSDK::MainLoop() {
           : std::min(std::chrono::duration<float>(now - lastFrameTime).count(), kMaxFrameSeconds);
   lastFrameTime = now;
 
-  SendFreshStatus();
-  SendGreeting(frameSeconds);
-
   const bool menuBlocksGameplay = MenuHandler::Process();
   GameplayHandler::Process(menuBlocksGameplay);
   CombatHandler::Process(menuBlocksGameplay);
   StanceHandler::Process(menuBlocksGameplay);
+
+  // Send reconnect status and greetings after handlers register available actions so Neuro does not respond
+  // to FreshStatus while zero actions are registered.
+  SendFreshStatus();
+  SendGreeting(frameSeconds);
+
   const bool neuroActed = !actionInbox.empty();
   Actions::ActionRegistry::Get().Dispatch(TakeActionInbox());
 
@@ -231,10 +234,10 @@ void NeuroSDK::ResetAutomation(bool connectionLost) {
   idlePoker.Reset();
   statusReminder.Reset();
   lastPokeSuppressionLog.clear();
-  MenuHandler::Reset();
-  GameplayHandler::Reset();
-  CombatHandler::Reset();
-  StanceHandler::Reset();
+  MenuHandler::Reset(connectionLost);
+  GameplayHandler::Reset(connectionLost);
+  CombatHandler::Reset(connectionLost);
+  StanceHandler::Reset(connectionLost);
   Actions::ActionRegistry::Get().Reset();
   if (connectionLost)
     Actions::ActionRegistry::Get().DropPendingResults();
@@ -371,7 +374,7 @@ void NeuroSDK::ProcessStatusReminder(float dt, bool menuBlocksGameplay, bool neu
   }
 }
 
-bool NeuroSDK::SendContext(const char *rawMessage, bool silent) {
+bool NeuroSDK::SendContext(const char *rawMessage, bool silent, bool allowDuplicate) {
   if (!rawMessage || strlen(rawMessage) == 0) {
     _WARNING("Cannot send empty context message to NeuroSDK.");
     return false;
@@ -391,9 +394,12 @@ bool NeuroSDK::SendContext(const char *rawMessage, bool silent) {
     _WARNING("Cannot send blank context message to NeuroSDK.");
     return false;
   case Context::ContextGate::Verdict::Duplicate:
-    _DMESSAGE("Dropped a context message repeated within %lld s",
-              static_cast<long long>(Context::ContextGate::kDuplicateWindow.count()));
-    return true;
+    if (!allowDuplicate) {
+      _DMESSAGE("Dropped a context message repeated within %lld s",
+                static_cast<long long>(Context::ContextGate::kDuplicateWindow.count()));
+      return true;
+    }
+    break;
   case Context::ContextGate::Verdict::Send:
     break;
   }
@@ -508,13 +514,15 @@ bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::st
 bool NeuroSDK::SendActionResult(const std::string &id, bool success, const std::string &rawMessage) {
   if (!Actions::Transport::CanSendResult(id))
     return false;
+  // libneurosdk inserts action_result.id directly into "id":"%s" without escaping (todo 49).
+  const std::string safeId = WireText::ToJsonStringBody(id);
   const std::string resultMessage = WireText::ToAscii(rawMessage);
-  _DMESSAGE("Sending action result (id: %s, success: %s): %s", id.c_str(), success ? "true" : "false",
+  _DMESSAGE("Sending action result (id: %s, success: %s): %s", safeId.c_str(), success ? "true" : "false",
             resultMessage.c_str());
 
   neurosdk_message_t message{};
   message.kind = NeuroSDK_MessageKind_ActionResult;
-  message.value.action_result = {.id = const_cast<char *>(id.c_str()),
+  message.value.action_result = {.id = const_cast<char *>(safeId.c_str()),
                                  .success = success,
                                  .message =
                                      resultMessage.empty() ? DEFAULT_EMPTY : const_cast<char *>(resultMessage.c_str())};
@@ -539,7 +547,13 @@ bool NeuroSDK::PollMessages() {
   int count = 0;
   const auto error = neurosdk_context_poll(&ctx, &messages, &count);
   if (error != NeuroSDK_None) {
-    _WARNING("Failed to poll NeuroSDK context: %s", neurosdk_error_string(error));
+    if (error == NeuroSDK_UnknownCommand || error == NeuroSDK_ReceivedBinary) {
+      _WARNING("NeuroSDK poll failed with sticky submodule error (%s); upstream libneurosdk fix required (todo 49) "
+               "-- forcing reconnect",
+               neurosdk_error_string(error));
+    } else {
+      _WARNING("Failed to poll NeuroSDK context: %s", neurosdk_error_string(error));
+    }
     return false;
   }
 
@@ -569,17 +583,25 @@ std::vector<Actions::Request> NeuroSDK::TakeActionInbox() {
 
 std::string NeuroSDK::GetCharacterDisplayName() {
   auto &sdk = NeuroSDK::GetSingleton();
-  auto name = neurosdk_context_character_display_name(&sdk.ctx);
   static bool warned = false;
-  if (!name) {
-    // Callers poll this every frame while a prompt is open.
-    if (!warned)
-      _WARNING("Failed to get character display name from NeuroSDK.");
-    warned = true;
-    return "";
+  if (auto *name = neurosdk_context_character_display_name(&sdk.ctx); name && name[0]) {
+    warned = false;
+    return std::string(name);
   }
-  warned = false;
-  return std::string(name);
+  if (auto *id = neurosdk_context_character_id(&sdk.ctx); id && id[0]) {
+    warned = false;
+    const std::string_view characterId(id);
+    if (characterId == "neuro")
+      return "Neuro-sama";
+    if (characterId == "evil")
+      return "Evil Neuro";
+    return std::string(characterId);
+  }
+  // Callers poll this every frame while a prompt is open.
+  if (!warned)
+    _WARNING("Failed to get character display name or character id from NeuroSDK.");
+  warned = true;
+  return "";
 }
 
 // Command definitions

@@ -18,10 +18,10 @@ Definition BuildDefinition(size_t optionCount) {
   schema.Property(kSelect, std::move(select), true);
   auto unselect = Actions::Json::JsonSchema::Integer();
   unselect.Minimum(0).Maximum(static_cast<int>(optionCount - 1));
-  schema.Property(kUnselect, std::move(unselect), true);
+  schema.Property(kUnselect, std::move(unselect), false);
   return {.name = "select_trait",
-          .description = "Select a trait by index. If all trait slots are occupied, first remove the selected trait "
-                         "at unselect; otherwise unselect is ignored but must still be a valid trait index.",
+          .description = "Select a trait by index. If all trait slots are occupied, pass unselect to remove a "
+                         "currently selected trait first; otherwise unselect may be omitted.",
           .schema = std::move(schema)};
 }
 
@@ -36,13 +36,16 @@ PreparedAction SelectTraitAction::Validate(const Request &request) {
   auto data = ActionData::Parse(request.data, error);
   if (!data)
     return PreparedAction::Failure(std::move(error));
-  if (!data->IsObject() || data->Size() != 2)
-    return PreparedAction::Failure("Expected exactly the integer properties select and unselect.");
+  if (!data->IsObject() || data->Size() < 1 || data->Size() > 2 || !data->HasProperty(kSelect) ||
+      (data->Size() == 2 && !data->HasProperty(kUnselect)))
+    return PreparedAction::Failure("Expected integer property select and optional integer property unselect.");
 
   int select = -1;
+  if (!data->GetInteger(kSelect, select))
+    return PreparedAction::Failure("select must be an integer.");
   int unselect = -1;
-  if (!data->GetInteger(kSelect, select) || !data->GetInteger(kUnselect, unselect))
-    return PreparedAction::Failure("select and unselect must both be integers.");
+  if (data->HasProperty(kUnselect) && !data->GetInteger(kUnselect, unselect))
+    return PreparedAction::Failure("unselect must be an integer.");
 
   Menus::TraitsHandler::SelectionSnapshot snapshot;
   if (!Menus::TraitsHandler::ValidateSelection(select, unselect, snapshot, error))

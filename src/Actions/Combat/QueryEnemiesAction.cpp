@@ -21,12 +21,9 @@ const Definition &QueryEnemiesAction::GetDefinition() const { return kDefinition
 
 PreparedAction QueryEnemiesAction::Validate(const Request &request) {
   std::string error;
-  if (!ActionData::ValidateNoParameters(request.data, error) || !GameplayHandler::ValidateGameplayAction(error))
+  if (!ActionData::ValidateNoParameters(request.data, error))
     return PreparedAction::Failure(std::move(error));
-  return PreparedAction::Success([]() { CombatHandler::QueryEnemies(); },
-                                 Revalidator([](std::string &revalidationError) {
-                                   return GameplayHandler::ValidateGameplayAction(revalidationError);
-                                 }));
+  return CombatHandler::PrepareQueryEnemies();
 }
 
 } // namespace Actions::Combat

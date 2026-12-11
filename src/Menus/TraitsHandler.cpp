@@ -174,7 +174,7 @@ bool MatchesDone(const DoneSnapshot &snapshot, TraitMenu *menu, const std::vecto
 }
 
 void CloseWindow() {
-  if (g_window && g_window->End())
+  if (g_window && g_window->Cancel())
     g_window.reset();
 }
 
@@ -313,8 +313,8 @@ bool ValidateSelection(int select, int unselect, SelectionSnapshot &snapshot, st
     error = "No traits are currently available.";
     return false;
   }
-  if (select < 0 || unselect < 0 || static_cast<size_t>(select) >= options.size() ||
-      static_cast<size_t>(unselect) >= options.size()) {
+  if (select < 0 || static_cast<size_t>(select) >= options.size() ||
+      (unselect != -1 && (unselect < 0 || static_cast<size_t>(unselect) >= options.size()))) {
     error = ValidOptionsMessage(options);
     return false;
   }
@@ -325,7 +325,7 @@ bool ValidateSelection(int select, int unselect, SelectionSnapshot &snapshot, st
   const bool anySelected =
       std::any_of(options.begin(), options.end(), [](const TraitOption &option) { return option.selected; });
   const bool shouldUnselect = menu->numSelected >= menu->maxSelect && anySelected;
-  if (shouldUnselect && !options[unselect].selected) {
+  if (shouldUnselect && (unselect < 0 || !options[unselect].selected)) {
     error = "All trait slots are occupied, so unselect must identify a currently selected trait. " +
             ValidOptionsMessage(options);
     return false;
@@ -416,15 +416,15 @@ bool Process(bool unobstructed) {
       AdvanceExecution();
     return g_execution.has_value() || menuOpen;
   }
-  if (Actions::ActionRegistry::Get().HasPendingResult("select_trait") ||
-      Actions::ActionRegistry::Get().HasPendingResult("done_traits_menu"))
-    return true;
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Ended)
     g_window.reset();
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Closing) {
     CloseWindow();
     return true;
   }
+  if (Actions::ActionRegistry::Get().HasPendingResult("select_trait") ||
+      Actions::ActionRegistry::Get().HasPendingResult("done_traits_menu"))
+    return true;
 
   if (menu && Menu::IsMenuVisible(Interface::Traits) && !menuOpen) {
     // Covered by a popup or another menu: its window must not keep the process-wide force from the covering menu.

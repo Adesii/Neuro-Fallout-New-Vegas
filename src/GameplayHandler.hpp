@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Actions/Action.hpp"
 #include "WalkerHandler.hpp"
 #include <cstdint>
 #include <string>
@@ -25,7 +26,7 @@ struct ObjectSelection {
 };
 
 void Process(bool gameplayBlocked);
-void Reset();
+void Reset(bool connectionLost = false);
 void SetReady(bool ready);
 // A game is loaded and the player exists (the probe other handlers used to get from ValidateQuestAction).
 bool IsReady();
@@ -37,7 +38,7 @@ std::string BuildFreshStatus();
 // The silent greeting (connect, load, new game, every ten minutes); empty until a game is loaded.
 std::string BuildGreeting();
 
-void QueryQuests();
+Actions::PreparedAction PrepareQueryQuests();
 bool ValidateQuestSelection(int id, QuestSelection &selection, std::string &error);
 bool RevalidateQuestSelection(const QuestSelection &selection, std::string &error);
 void SelectQuest(const QuestSelection &selection);
@@ -55,7 +56,7 @@ void DoCurrentQuest(const QuestSelection &selection);
 bool InterruptQuestRoute(WalkerLogic::Command command);
 
 // `page` is one-based; an empty `search` lists everything (Nearby::ParseQuery has validated both).
-void QueryNearby(int page, const std::string &search);
+Actions::PreparedAction PrepareQueryNearby(int page, const std::string &search);
 bool ValidateObjectSelection(int id, ObjectSelection &selection, std::string &error);
 bool RevalidateObjectSelection(const ObjectSelection &selection, std::string &error);
 void StartObjectAction(const ObjectSelection &selection, Walker::Intent intent);

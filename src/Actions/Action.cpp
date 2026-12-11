@@ -8,8 +8,12 @@ PreparedAction PreparedAction::Failure(std::string message) {
 }
 
 PreparedAction PreparedAction::Success(std::function<void()> execute,
-                                       std::function<std::optional<std::string>()> revalidate) {
-  return {.valid = true, .message = {}, .execute = std::move(execute), .revalidate = std::move(revalidate)};
+                                       std::function<std::optional<std::string>()> revalidate,
+                                       std::string resultMessage) {
+  return {.valid = true,
+          .message = std::move(resultMessage),
+          .execute = std::move(execute),
+          .revalidate = std::move(revalidate)};
 }
 
 } // namespace Actions

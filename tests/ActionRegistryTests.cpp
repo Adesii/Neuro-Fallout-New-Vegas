@@ -267,3 +267,53 @@ TEST("retry: executions run after the whole queue was processed, so a callback m
   CHECK_EQ(State().Count("execute"), size_t{1});
   ActionRegistry::Get().DropPendingResults();
 }
+
+TEST("dispatch: successful action can carry a result message (synchronous query output)") {
+  Fake::ResetWorld();
+  auto query = std::make_unique<Action>("query_things", [](const Request &) {
+    return PreparedAction::Success([] { Log("commit_catalog"); }, {}, "## Things\n- `1` - Widget");
+  });
+  REQUIRE(ActionRegistry::Get().Bind(*query));
+
+  ActionRegistry::Get().Dispatch({MakeRequest("30", "query_things")});
+
+  const std::vector<std::string> expected = {"result:30:true:## Things\n- `1` - Widget", "commit_catalog"};
+  CHECK(State().log == expected);
+  ActionRegistry::Get().Unbind(*query);
+}
+
+TEST("retry: pending result expires after server timeout and never executes") {
+  Fake::ResetWorld();
+  auto persistent = LoggingAction("pick");
+  REQUIRE(ActionRegistry::Get().Bind(*persistent));
+
+  const auto t0 = ScopedState::Clock::now();
+  State().failResult = true;
+  ActionRegistry::Get().Dispatch({MakeRequest("31", "pick")}, t0);
+  REQUIRE(ActionRegistry::Get().HasPendingResult("pick"));
+
+  State().failResult = false;
+  ActionRegistry::Get().Dispatch({}, t0 + ActionRegistry::kPendingResultTimeout);
+  CHECK(!ActionRegistry::Get().HasPendingResult("pick"));
+  CHECK(!State().Contains("result:31:"));
+  CHECK_EQ(State().Count("execute"), size_t{0});
+  ActionRegistry::Get().Unbind(*persistent);
+}
+
+TEST("dispatch: recently unregistered action gets a distinct message within the grace window") {
+  Fake::ResetWorld();
+  const auto t0 = ScopedState::Clock::now();
+  auto action = LoggingAction("temp_act");
+  REQUIRE(ActionRegistry::Get().Bind(*action));
+  ActionRegistry::Get().Unbind(*action, t0);
+
+  ActionRegistry::Get().Dispatch({MakeRequest("32", "temp_act")}, t0 + std::chrono::seconds(2));
+  REQUIRE(!State().log.empty());
+  CHECK(State().log.back().find("recently unregistered") != std::string::npos);
+
+  State().log.clear();
+  ActionRegistry::Get().Dispatch({MakeRequest("33", "temp_act")},
+                                 t0 + ActionRegistry::kRecentlyUnregisteredWindow + std::chrono::seconds(1));
+  REQUIRE(!State().log.empty());
+  CHECK(State().log.back().find("Unknown or unavailable") != std::string::npos);
+}

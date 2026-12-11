@@ -138,7 +138,7 @@ bool MatchesSelection(const SelectionSnapshot &snapshot, DialogMenu *menu, const
 }
 
 void CloseWindow() {
-  if (g_window && g_window->End())
+  if (g_window && g_window->Cancel())
     g_window.reset();
 }
 
@@ -335,15 +335,14 @@ bool Process(bool automationAllowed) {
       AdvanceExecution();
     return g_execution.has_value() || menuOpen;
   }
-  if (Actions::ActionRegistry::Get().HasPendingResult("select_dialog"))
-    return true;
-
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Ended)
     g_window.reset();
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Closing) {
     CloseWindow();
     return true;
   }
+  if (Actions::ActionRegistry::Get().HasPendingResult("select_dialog"))
+    return true;
 
   const auto options = GetOptions(menu);
   if (!menuOpen || !automationAllowed || IsShowingText(menu) || options.empty()) {

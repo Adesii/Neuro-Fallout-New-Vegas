@@ -16,19 +16,19 @@
 
 namespace MenuHandler {
 
-void Reset() {
+void Reset(bool connectionLost) {
   Menus::SubtitleHandler::Reset();
   Menus::SpecialAllocationHandler::Reset();
   Menus::DialogHandler::Reset();
   Menus::CharGenHandler::Reset();
   Menus::TraitsHandler::Reset();
-  Menus::ContainerHandler::Reset();
-  Menus::PipBoyHandler::Reset();
+  Menus::ContainerHandler::Reset(connectionLost);
+  Menus::PipBoyHandler::Reset(connectionLost);
   Menus::MessagePopupHandler::Reset();
   Menus::TextEditHandler::Reset();
   Menus::CharacterEditorHandler::Reset();
   Menus::VatsHandler::Reset();
-  Menus::StubMenuHandler::Reset();
+  Menus::StubMenuHandler::Reset(connectionLost);
 }
 
 bool Process() {

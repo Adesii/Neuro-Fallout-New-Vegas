@@ -5,5 +5,5 @@
 namespace MenuHandler {
 bool Process();
 std::string DescribeStatus();
-void Reset();
+void Reset(bool connectionLost = false);
 } // namespace MenuHandler

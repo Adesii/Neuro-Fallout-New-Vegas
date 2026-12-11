@@ -8,7 +8,7 @@ namespace Menus::InventoryHandler {
 
 enum class Operation { Equip, Unequip, Use, Drop };
 
-void Reset();
+void Reset(bool connectionLost = false);
 bool Process();
 bool IsExecuting();
 bool AwaitsDecision();

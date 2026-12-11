@@ -40,6 +40,8 @@ bool (*ExtractArgsEx)(COMMAND_ARGS_EX, ...);
 // Only the messages that do something are handled; the rest of NVSEMessagingInterface's list is deliberately ignored.
 void MessageHandler(NVSEMessagingInterface::Message *msg) {
   switch (msg->type) {
+  case NVSEMessagingInterface::kMessage_ExitGame:
+  case NVSEMessagingInterface::kMessage_ExitGame_Console:
   case NVSEMessagingInterface::kMessage_ExitToMainMenu:
     GameplayHandler::SetReady(false);
     if (g_neuroSDK)

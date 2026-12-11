@@ -370,3 +370,69 @@ TEST("transport: the fake sends nothing while disconnected, like the real one") 
   State().connected = true;
   CHECK(NeuroSDK::SendContext("hello", false));
 }
+
+TEST("window: cancelling an unanswered force enforces a brief settle cooldown before another force registers") {
+  Fake::ResetWorld();
+  const auto t0 = ScopedState::Clock::now();
+  ActionWindow first;
+  first.Add(std::make_unique<Action>("one"));
+  ForceOn(first);
+  REQUIRE(first.Register(t0));
+  REQUIRE(first.Cancel(t0));
+
+  ActionWindow tooSoon;
+  tooSoon.Add(std::make_unique<Action>("two"));
+  ForceOn(tooSoon);
+  CHECK(!tooSoon.Register(t0));
+  CHECK(tooSoon.GetState() == ActionWindow::State::Faulted);
+  CHECK(!State().Contains("register:two"));
+
+  ActionWindow afterCooldown;
+  afterCooldown.Add(std::make_unique<Action>("three"));
+  ForceOn(afterCooldown);
+  CHECK(afterCooldown.Register(t0 + ActionWindow::kCancelledForceCooldown));
+  afterCooldown.End();
+}
+
+TEST("persistent set: abandon clears bindings without sending unregister after disconnect") {
+  Fake::ResetWorld();
+  PersistentActionSet set;
+  set.Add(std::make_unique<Action>("one"));
+  REQUIRE(set.Register());
+  State().log.clear();
+
+  set.Abandon();
+  CHECK(!ActionRegistry::Get().IsBound("one"));
+  CHECK(!State().Contains("unregister:"));
+  // Re-registering after reconnect sends only register, never a stale unregister first.
+  CHECK(set.Register());
+  const std::vector<std::string> expected = {"register:one"};
+  CHECK(State().log == expected);
+  set.Unregister();
+}
+
+TEST("persistent set: delayed closing unregister does not wipe out a shared action name owned by another set") {
+  Fake::ResetWorld();
+  PersistentActionSet inventory;
+  inventory.Add(std::make_unique<Action>("query_own_items")).Add(std::make_unique<Action>("use_item"));
+  REQUIRE(inventory.Register());
+
+  // Transient unregister failure puts inventory in Closing while unbinding its actions locally.
+  State().failUnregister = true;
+  CHECK(!inventory.Unregister());
+  State().failUnregister = false;
+  State().log.clear();
+
+  // Container opens and binds the shared action name query_own_items.
+  PersistentActionSet container;
+  container.Add(std::make_unique<Action>("query_own_items")).Add(std::make_unique<Action>("loot_item"));
+  REQUIRE(container.Register());
+  State().log.clear();
+
+  // Retrying inventory's Closing unregister must unregister use_item only, not container's live query_own_items.
+  CHECK(inventory.Unregister());
+  const std::vector<std::string> expected = {"unregister:use_item"};
+  CHECK(State().log == expected);
+  CHECK(ActionRegistry::Get().IsBound("query_own_items"));
+  container.Unregister();
+}

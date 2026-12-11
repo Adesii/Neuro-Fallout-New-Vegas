@@ -93,7 +93,7 @@ bool IsInitialPage(int page) { return page == 0 || page == 1; }
 void CloseWindow() {
   if (!g_window)
     return;
-  if (g_window->End())
+  if (g_window->Cancel())
     g_window.reset();
 }
 
@@ -370,15 +370,14 @@ bool Process(bool unobstructed) {
     return g_execution.has_value() || menuOpen;
   }
 
-  if (Actions::ActionRegistry::Get().HasPendingResult("set_special"))
-    return true;
-
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Ended)
     g_window.reset();
   if (g_window && g_window->GetState() == Actions::ActionWindow::State::Closing) {
     CloseWindow();
     return true;
   }
+  if (Actions::ActionRegistry::Get().HasPendingResult("set_special"))
+    return true;
 
   if (!menuOpen || !data || !unobstructed || !IsInitialPage(data->currentPage)) {
     CloseWindow();

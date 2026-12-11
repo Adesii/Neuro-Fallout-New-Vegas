@@ -33,10 +33,10 @@ std::string ReadPrompt(TextEditMenu *menu) {
   return promptValue && promptValue->str ? promptValue->str : "Text input requested.";
 }
 
-void SendContextOnce(TextEditMenu *menu, const std::string &prompt) {
+void SendContextOnce(TextEditMenu *menu, const std::string &prompt, bool silent) {
   if (g_context.IsCurrent(menu, prompt))
     return;
-  if (NeuroSDK::SendContext(("## Text input\n" + prompt).c_str()))
+  if (NeuroSDK::SendContext(("## Text input\n" + prompt).c_str(), silent))
     g_context.Commit(menu, prompt);
 }
 
@@ -57,25 +57,36 @@ bool Process() {
   }
 
   const std::string prompt = ReadPrompt(menu);
-  SendContextOnce(menu, prompt);
+  const bool isCharacterName = prompt == "Enter character name.";
+  // Auto-completed prompts expose no actions and should not nudge Neuro to speak.
+  SendContextOnce(menu, prompt, isCharacterName);
 
-  if (prompt != "Enter character name.") {
+  if (!isCharacterName) {
     g_acceptDelay.Reset();
     return true;
   }
 
-  const std::string characterName = NeuroSDK::GetCharacterDisplayName();
-  if (characterName.empty() || !menu->okButton) {
-    // Nothing can be typed without a name; say so once instead of blocking the menu silently.
+  if (!menu->okButton) {
     if (!g_missingNameLogged) {
-      _WARNING("Cannot fill the character name: %s",
-               characterName.empty() ? "NeuroSDK has no character display name" : "the OK button is missing");
+      _WARNING("Cannot fill the character name: the OK button is missing");
       g_missingNameLogged = true;
     }
     g_acceptDelay.Reset();
     return true;
   }
-  g_missingNameLogged = false;
+
+  std::string characterName = NeuroSDK::GetCharacterDisplayName();
+  if (characterName.empty()) {
+    // S2C startup acknowledgement is optional in the Neuro API (SPECIFICATION.md); fall back so character creation
+    // never deadlocks on servers that omit it.
+    if (!g_missingNameLogged) {
+      _WARNING("NeuroSDK has no character display name; falling back to default character name 'Neuro'");
+      g_missingNameLogged = true;
+    }
+    characterName = "Neuro";
+  } else {
+    g_missingNameLogged = false;
+  }
 
   if (menu->currentText.c_str() != characterName) {
     menu->currentText.Set(characterName.c_str());

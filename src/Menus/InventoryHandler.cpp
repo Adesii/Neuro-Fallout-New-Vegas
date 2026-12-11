@@ -375,7 +375,7 @@ bool SendListing(int page, Inventory::ItemQueryType type, size_t total, std::vec
     context << "## Your inventory: Pip-Boy\n" << Inventory::FormatItemPage(type, page, total, items);
     message = context.str();
   }
-  if (!NeuroSDK::SendContext(message.c_str(), !opening))
+  if (!NeuroSDK::SendContext(message.c_str(), !opening, !opening))
     return false;
   g_listing.Replace(std::move(items), first + 1);
   return true;
@@ -613,8 +613,11 @@ std::string DescribeStatus() {
   return {};
 }
 
-void Reset() {
-  g_actions.Unregister();
+void Reset(bool connectionLost) {
+  if (connectionLost)
+    g_actions.Abandon();
+  else
+    g_actions.Unregister();
   g_owner = nullptr;
   ++g_session;
   g_announced = false;
