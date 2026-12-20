@@ -52,6 +52,17 @@ struct BystanderHit {
   Disposition disposition = Disposition::Neutral;
 };
 
+struct ObjectState {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+  bool hasPosition = false;
+  bool usingBound = false; // keeps bound-centre and origin measurements from being compared across a source switch
+  bool destroyed = false;
+  float objectHealth = -1.0f; // ExtraObjectHealth when present, < 0 when absent
+  bool hasFired = false;      // false while still aiming before the first shot; locks the pre-shot anchor
+};
+
 // Tracks outgoing hits and misses for one active attack engagement and produces concise, rate-limited notes for
 // Neuro's combat updates. Quiet when shots land normally on short fights; speaks up on sustained misses, low hit
 // rates, zero-damage hits, unintended bystander hits, recovery after missing, and periodic damage progress on long
@@ -66,6 +77,7 @@ public:
   static constexpr float kHealthDropHitGrace = 0.35f;  // health-drop fallback skips if OnHit already confirmed recently
   static constexpr float kNoDamageGrace = 1.5f;        // seconds after first unhurt hit before warning of zero damage
   static constexpr float kLowHitRateThreshold = 0.35f; // <= 35% hit rate in the recent window triggers a warning
+  static constexpr float kObjectMoveThreshold = 6.0f;  // game units (~9 cm) of displacement counts as a physics hit
 
   void Begin(const std::string &targetName, bool targetIsActor);
   void Reset();
@@ -78,19 +90,26 @@ public:
   void RecordShots(int count, float impactWindow, WeaponKind weapon, bool automatic);
   void RecordTargetHit();
   void RecordBystanderHit(const BystanderHit &hit);
+  // Observes non-actor object physics displacement, ExtraObjectHealth drops, and destroyed state (since FNV's OnHit
+  // event only fires for actors, not clutter like bottles or destructible props).
+  void ObserveObject(const ObjectState &state);
 
   // Advances the unpaused engagement clock, resolves expired in-flight shots, observes target health (actors only;
   // pass < 0 when unknown), and returns any context notes ready to queue.
   std::vector<std::string> Update(float dt, float targetHealth, float targetMaxHealth);
 
-  // Stop sentence for a non-actor target (StopReason::ObjectFinished) incorporating hit detection results.
-  std::string DescribeObjectFinish(bool removedFromWorld) const;
+  // Stop sentence for a non-actor target (StopReason::ObjectFinished) incorporating hit/displacement/destruction.
+  std::string DescribeObjectFinish(bool removedFromWorld, bool knockedOutOfView = false) const;
 
   int TotalShots() const { return m_totalShots; }
   int TotalHits() const { return m_totalHits; }
   int TotalMisses() const { return m_totalMisses; }
   int MissStreak() const { return m_missStreak; }
   int InFlightCount() const { return static_cast<int>(m_inFlight.size()); }
+  bool ObjectReacted() const { return m_totalHits > 0 || m_objectDisplaced || m_objectDestroyed || m_objectDamaged; }
+  bool ObjectDisplaced() const { return m_objectDisplaced; }
+  bool ObjectDestroyed() const { return m_objectDestroyed; }
+  float MaxObjectDisplacement() const { return m_maxObjectDisplacement; }
 
 private:
   struct PendingShot {
@@ -139,6 +158,19 @@ private:
 
   std::unordered_map<uint32_t, float> m_bystanderCooldowns;
   std::vector<std::string> m_pendingBystanderNotes;
+
+  bool m_objectObserved = false;
+  bool m_objectStartedDestroyed = false;
+  bool m_objectDestroyed = false;
+  bool m_objectDamaged = false;
+  float m_lastObjectHealth = -1.0f;
+  bool m_hasAnchor = false;
+  bool m_anchorUsingBound = false;
+  float m_anchorX = 0.0f;
+  float m_anchorY = 0.0f;
+  float m_anchorZ = 0.0f;
+  float m_maxObjectDisplacement = 0.0f;
+  bool m_objectDisplaced = false;
 };
 
 } // namespace Combat

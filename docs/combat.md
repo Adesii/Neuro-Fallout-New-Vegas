@@ -36,7 +36,9 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
   neutral whose Aggression is Very Aggressive or Frenzied (GECK order 0-3, read from `GECK.exe`) is only *labelled*
   hostile and sorted first, since it attacks on sight; the label never affects eligibility.
 - Non-actor `object_id` targets are free-aim: a bounded burst (5 shots, 1.5 s automatic, 3 swings), then a stop
-  message (summarizing detected hits, removal, or undetected hits), because objects have no health to observe.
+  message summarizing detected reaction (destruction via `GetDestroyed()`, `ExtraObjectHealth` drops, Havok physics
+  knockback displacement, removal, or no reaction), because FNV's `OnHit` event does not fire for clutter objects
+  like bottles.
 - Outgoing hit/miss feedback (todo 57, `src/Combat/HitFeedback.*`): while an `attack` engagement runs, `CombatHandler`
   queues outgoing `OnHit` events (`attacker == player`, `victim != player`) alongside shots fired (magazine decrements
   scaled by `ammoUse`, or `Engagement::Update`'s firing output for melee/unarmed/thrown/unknown-clip weapons) and
@@ -97,9 +99,14 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
   fire `OnHit` once per victim, and `IsValidReference` accepts both actors and `TESObjectREFR` (`kVtbl_TESObjectREFR`).
   A hit by her own thrown weapon or explosion arrives with the player as both victim and attacker and is reported as a
   hazard ("your own weapon or explosive"), never as an actor or outgoing hit.
-- Weapon shot/projectile fields (todo 57): `TESObjectWEAP::ammoUse` (0x102), `TESObjectWEAP::projectile` (0x118),
-  `TESObjectWEAP::fireRate` (0x134), `BGSProjectile::projFlags` (0x60, `kFlags_Hitscan = 0x1`) and
+- Weapon shot/projectile & object state fields (todo 57): `TESObjectWEAP::ammoUse` (0x102), `TESObjectWEAP::projectile`
+  (0x118), `TESObjectWEAP::fireRate` (0x134), `BGSProjectile::projFlags` (0x60, `kFlags_Hitscan = 0x1`) and
   `BGSProjectile::speed` (0x68), cross-checked between vendored JG `nvse/GameForms.h` and `JIP-LN-NVSE/nvse/GameForms.h`.
+  Non-actor object reaction reads `TESForm::GetDestroyed()` (`FormFlags::DESTROYED`, vendored JG `TESForm.cpp:241`),
+  `ExtraObjectHealth` (`_ExtraDataType::ExtraObjectHealth` = 0x56, `float health` at `+0x0C` past `BSExtraData` in
+  `JIP-LN-NVSE/nvse/GameExtraData.h:952`), and world displacement (`AimUtils::ObjectBoundCentre` / `GetPos()`).
+  In-game playtest (2026-12-21, Goodsprings tutorial Sunset Sarsaparilla Bottles) confirmed `OnHit` does not fire for
+  Havok clutter bottles even when shots hit them.
 - Killer: `Actor::killer` at 0xC0 (JG `GameObjects.h`), read only when the pointer is one of the loaded references.
 
 ## Unverified, needs the game
@@ -145,8 +152,10 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
     - Whether `OnHit` fires reliably with `attacker == player` across ballistic, energy/plasma, melee/unarmed, and
       thrown weapons (and whether 0-damage hits on essential/invulnerable/high-DT actors still fire `OnHit`, which
       distinguishes `NoEffect` from `Missing`).
-    - Whether `OnHit` fires at all for non-actor `object_id` targets (e.g. bottles/clutter) — `IsValidReference` in
-      xNVSE allows `TESObjectREFR`, but whether the engine marks `kEvent_OnHit` on clutter/destructibles is unverified.
+    - Confirmed in game (2026-12-21): `OnHit` does not fire for non-actor clutter objects (Sunset Sarsaparilla
+      Bottles in Goodsprings). Object hit detection now checks `GetDestroyed()`, `ExtraObjectHealth`, and Havok
+      physics displacement (`>= 6` units from the pre-shot anchor); whether `ExtraObjectHealth` / displacement behave
+      cleanly across clutter and destructibles still needs in-game confirmation (logged as `Combat object result`).
     - Impact-window tuning (`0.40 s` hitscan, `0.65 s` melee, `distance / speed + 0.40 s` non-hitscan, `>= 1.0 s`
       thrown) and miss-streak / accuracy thresholds (`3` semi-auto / `5` automatic / `2` thrown, `<= 35%` low hit rate).
     - Friendly-fire disposition timing: whether a stray hit on a friendly/neutral NPC arrives before or after FNV

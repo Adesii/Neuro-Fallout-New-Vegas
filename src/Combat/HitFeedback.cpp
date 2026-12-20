@@ -1,4 +1,5 @@
 #include "Combat/HitFeedback.hpp"
+#include "Context/Distance.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -188,6 +189,57 @@ void HitFeedback::RecordBystanderHit(const BystanderHit &hit) {
   }
 }
 
+void HitFeedback::ObserveObject(const ObjectState &state) {
+  if (!m_active || m_targetIsActor)
+    return;
+
+  if (!m_objectObserved) {
+    m_objectObserved = true;
+    m_objectStartedDestroyed = state.destroyed;
+    if (std::isfinite(state.objectHealth) && state.objectHealth >= 0.0f)
+      m_lastObjectHealth = state.objectHealth;
+  } else {
+    if (!m_objectStartedDestroyed && state.destroyed && !m_objectDestroyed) {
+      m_objectDestroyed = true;
+      RecordTargetHit();
+    }
+    if (std::isfinite(state.objectHealth) && state.objectHealth >= 0.0f) {
+      const bool healthAppeared = m_lastObjectHealth < 0.0f && state.hasFired;
+      const bool healthDropped = m_lastObjectHealth >= 0.0f && state.objectHealth < m_lastObjectHealth - 0.01f;
+      if (healthAppeared || healthDropped) {
+        m_objectDamaged = true;
+        RecordTargetHit();
+      }
+      m_lastObjectHealth = state.objectHealth;
+    }
+  }
+
+  const bool validPos = state.hasPosition && std::isfinite(state.x) && std::isfinite(state.y) && std::isfinite(state.z);
+  if (!validPos)
+    return;
+
+  // Keep updating the resting anchor before the first shot, or if the position source changes (bound vs origin) so a
+  // source switch never masquerades as physics knockback.
+  if (!state.hasFired || !m_hasAnchor || state.usingBound != m_anchorUsingBound) {
+    m_hasAnchor = true;
+    m_anchorUsingBound = state.usingBound;
+    m_anchorX = state.x;
+    m_anchorY = state.y;
+    m_anchorZ = state.z;
+    return;
+  }
+
+  const float dx = state.x - m_anchorX;
+  const float dy = state.y - m_anchorY;
+  const float dz = state.z - m_anchorZ;
+  const float displacement = std::sqrt(dx * dx + dy * dy + dz * dz);
+  if (std::isfinite(displacement) && displacement > m_maxObjectDisplacement) {
+    m_maxObjectDisplacement = displacement;
+    if (m_maxObjectDisplacement >= kObjectMoveThreshold)
+      m_objectDisplaced = true;
+  }
+}
+
 std::vector<std::string> HitFeedback::Update(float dt, float targetHealth, float targetMaxHealth) {
   std::vector<std::string> notes;
   if (!m_active)
@@ -351,21 +403,35 @@ std::vector<std::string> HitFeedback::Update(float dt, float targetHealth, float
   return notes;
 }
 
-std::string HitFeedback::DescribeObjectFinish(bool removedFromWorld) const {
+std::string HitFeedback::DescribeObjectFinish(bool removedFromWorld, bool knockedOutOfView) const {
   const std::string target = TargetLabel();
+  if (m_objectDestroyed) {
+    return "You finished attacking " + target + "; it was destroyed.";
+  }
   if (m_totalHits > 0) {
     const std::string hitWord = m_totalHits == 1 ? " hit" : " hits";
+    if (m_objectDisplaced) {
+      return "You finished attacking " + target + " (" + std::to_string(m_totalHits) + hitWord +
+             " landed, and it was knocked out of place). Look at the result yourself and use attack again if needed.";
+    }
     return "You finished attacking " + target + " (" + std::to_string(m_totalHits) + hitWord +
            " landed). Objects have no health to track, so look at the result yourself and use attack again to keep "
            "hitting it.";
+  }
+  if (m_objectDisplaced) {
+    std::string note = "You finished attacking " + target + "; your shots hit it and knocked it ";
+    note += knockedOutOfView ? "out of view" : "out of place";
+    if (m_maxObjectDisplacement >= Units::kUnitsPerMeter)
+      note += " (moved " + Units::FormatDistance(m_maxObjectDisplacement) + ")";
+    return note + ".";
   }
   if (removedFromWorld) {
     return "You finished attacking " + target + "; it is no longer there (it may have been destroyed or knocked away).";
   }
   if (m_totalShots > 0) {
     return "You finished attacking " + target +
-           "; no hits were detected on it (your shots may have missed, or hit detection may not fire for this "
-           "object). Look at the result yourself and use attack again if needed.";
+           "; it did not move or take detectable damage (your shots may have missed, or this object does not react to "
+           "hits). Look at the result yourself and use attack again if needed.";
   }
   return DescribeStop(StopReason::ObjectFinished, m_targetName);
 }

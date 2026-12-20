@@ -79,18 +79,26 @@ wasting ammo). Distinguish missing shots from hits that land for little or no da
   `victim != player`) without affecting self-hits or incoming damage; wired `ShotTracker` and `HitFeedback` into
   `ProcessEngagement`, `StartAttack`, `FinishEngagement`, `Reset`, and `FlushNotes` (using `## Combat update` while an
   engagement is active even before `pcInCombat` flips).
+- Follow-up after 2026-12-21 Goodsprings bottle test: confirmed `OnHit` does not fire for Havok clutter objects
+  (Sunset Sarsaparilla Bottles) even when shots hit them and trigger Sunny Smiles's tutorial progression. Added
+  non-actor `HitFeedback::ObserveObject` (`SampleObject` in `src/CombatHandler.cpp`) to detect hits on objects via
+  Havok physics displacement (`>= 6` units from pre-shot anchor, keeping bound vs origin consistent),
+  `ExtraObjectHealth` (`0x56`, `float` at `+0x0C`) creation/drops, and `TESForm::GetDestroyed()`, plus logging
+  `Combat object result` and treating a bottle knocked behind cover as hit-and-knocked-out-of-view rather than a
+  line-of-sight failure.
 - Updated `docs/combat.md` and `.claude/rules/combat.md`.
 
 ### Checks run
 - `clang-format -i` on all changed C++ files.
-- `bash tools/test.sh`: 466/466 host unit tests passed (including 12 new tests in `tests/HitFeedbackTests.cpp` and 2
-  new tests in `tests/CombatTests.cpp`).
+- `bash tools/test.sh`: 467/467 host unit tests passed (including 13 tests in `tests/HitFeedbackTests.cpp` and 2 new
+  tests in `tests/CombatTests.cpp`).
 - `just debug`: 32-bit Windows MSVC Debug build (`neuro-fnv.dll`) succeeded cleanly.
 
 ### Unverified (needs in-game check)
 - Whether xNVSE `OnHit` fires reliably with `attacker == player` for ballistic, energy/plasma, melee/unarmed, and
   thrown weapons, and for 0-damage hits on essential/invulnerable/high-DT actors.
-- Whether `OnHit` fires for non-actor `object_id` targets (bottles/clutter).
+- Whether `ObserveObject` displacement (`>= 6` units), `ExtraObjectHealth`, and `GetDestroyed()` cleanly detect hits
+  on Goodsprings bottles and destructible props (`Combat object result` in `neuro-fnv.log`).
 - Impact-window, miss-streak, and accuracy-window tuning against real FNV weapon feel and reload/draw cadence.
 - Friendly-fire disposition timing on the hit that flips a friendly/neutral NPC hostile.
 

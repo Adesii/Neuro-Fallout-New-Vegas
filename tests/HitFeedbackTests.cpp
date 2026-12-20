@@ -306,7 +306,44 @@ TEST("hit feedback: non-actor objects summarize hits, removal, or undetected hit
   missedObj.Begin("Sunset Sarsaparilla", false);
   missedObj.RecordShots(5, 0.3f, WeaponKind::Ranged, false);
   CHECK(missedObj.Update(1.0f, -1.0f, -1.0f).empty()); // no mid-burst miss spam
-  CHECK(missedObj.DescribeObjectFinish(false).find("no hits were detected") != std::string::npos);
+  CHECK(missedObj.DescribeObjectFinish(false).find("did not move or take detectable damage") != std::string::npos);
+}
+
+TEST("hit feedback: non-actor clutter detects physics knockback, destructible damage, and destroyed state") {
+  // Havok clutter bottle on a fence: OnHit never fires, but bullet knocks it 120 units (~2 m) off the fence.
+  HitFeedback bottle;
+  bottle.Begin("Sunset Sarsaparilla Bottle", false);
+  bottle.ObserveObject({100.0f, 200.0f, 50.0f, true, true, false, -1.0f, false});
+  bottle.ObserveObject({100.2f, 200.0f, 50.0f, true, true, false, -1.0f, false}); // pre-shot settle updates anchor
+  bottle.RecordShots(1, 0.4f, WeaponKind::Ranged, false);
+  bottle.ObserveObject({210.0f, 240.0f, 10.0f, true, true, false, -1.0f, true}); // knocked off the fence
+  CHECK(bottle.ObjectReacted());
+  CHECK(bottle.ObjectDisplaced());
+  const std::string knockedText = bottle.DescribeObjectFinish(false);
+  CHECK(knockedText.find("hit it and knocked it out of place") != std::string::npos);
+  CHECK(knockedText.find("2 meters") != std::string::npos);
+  CHECK(bottle.DescribeObjectFinish(false, true).find("knocked it out of view") != std::string::npos);
+
+  // Switching between bound-centre and origin must not trigger a fake displacement hit.
+  HitFeedback sourceSwitch;
+  sourceSwitch.Begin("Bottle", false);
+  sourceSwitch.ObserveObject({100.0f, 200.0f, 60.0f, true, true, false, -1.0f, false});
+  sourceSwitch.RecordShots(1, 0.4f, WeaponKind::Ranged, false);
+  sourceSwitch.ObserveObject(
+      {100.0f, 200.0f, 40.0f, true, false, false, -1.0f, true}); // 20 u offset from source change
+  CHECK(!sourceSwitch.ObjectDisplaced());
+
+  // Destructible object: ExtraObjectHealth appears/drops and GetDestroyed() flips true.
+  HitFeedback barrel;
+  barrel.Begin("Explosive Barrel", false);
+  barrel.ObserveObject({0.0f, 0.0f, 0.0f, true, true, false, -1.0f, false});
+  barrel.RecordShots(1, 0.4f, WeaponKind::Ranged, false);
+  barrel.ObserveObject({0.0f, 0.0f, 0.0f, true, true, false, 30.0f, true}); // ExtraObjectHealth created on first damage
+  CHECK_EQ(barrel.TotalHits(), 1);
+  barrel.RecordShots(1, 0.4f, WeaponKind::Ranged, false);
+  barrel.ObserveObject({0.0f, 0.0f, 0.0f, true, true, true, 0.0f, true}); // destroyed
+  CHECK(barrel.ObjectDestroyed());
+  CHECK(barrel.DescribeObjectFinish(false).find("it was destroyed") != std::string::npos);
 }
 
 TEST("hit feedback: health drop confirms an in-flight shot even if OnHit did not fire") {

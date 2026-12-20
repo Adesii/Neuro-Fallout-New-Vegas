@@ -29,6 +29,7 @@
 #include "utils/WorldUtils.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -128,6 +129,7 @@ float g_aimLogTimer = 0.0f;
 bool g_lineOfSight = false;
 Combat::WeaponKind g_engagedWeaponKind = Combat::WeaponKind::Unarmed;
 uint32_t g_engagedWeaponId = 0;
+bool g_engagementHasFired = false;
 Combat::ShotTracker g_shotTracker;
 Combat::HitFeedback g_hitFeedback;
 // attack's `approach` (todo 55): the engagement walks toward a target it cannot see. The ground covered is its
@@ -247,6 +249,45 @@ void ReadHealth(Actor *actor, float &current, float &maximum) {
   maximum = actor->avOwner.GetPermanentActorValueF(eActorVal_Health);
   if (!(maximum > 0.0f))
     maximum = std::max(current, 1.0f);
+}
+
+// ExtraObjectHealth layout (JIP-LN-NVSE nvse/GameExtraData.h:952; vendored BSExtraData is 0x0C): float health at +0x0C.
+float ReadObjectHealth(TESObjectREFR *ref) {
+  if (!ref)
+    return -1.0f;
+  auto *extra = ref->extraDataList.GetExtraData(static_cast<uint8_t>(_ExtraDataType::ExtraObjectHealth));
+  if (!extra)
+    return -1.0f;
+  static_assert(sizeof(BSExtraData) == 0x0C, "BSExtraData size drifted from ExtraObjectHealth layout");
+  float health = -1.0f;
+  std::memcpy(&health, reinterpret_cast<const char *>(extra) + sizeof(BSExtraData), sizeof(float));
+  return std::isfinite(health) ? health : -1.0f;
+}
+
+Combat::ObjectState SampleObject(TESObjectREFR *target, bool hasFired) {
+  Combat::ObjectState state;
+  if (!target)
+    return state;
+  NiPoint3 boundCentre;
+  float boundRadius = 0.0f;
+  if (AimUtils::ObjectBoundCentre(target, boundCentre, boundRadius)) {
+    state.x = boundCentre.x;
+    state.y = boundCentre.y;
+    state.z = boundCentre.z;
+    state.hasPosition = true;
+    state.usingBound = true;
+  } else {
+    const NiPoint3 origin = target->GetPos();
+    state.x = origin.x;
+    state.y = origin.y;
+    state.z = origin.z;
+    state.hasPosition = true;
+    state.usingBound = false;
+  }
+  state.destroyed = target->GetDestroyed();
+  state.objectHealth = ReadObjectHealth(target);
+  state.hasFired = hasFired;
+  return state;
 }
 
 // The HUD's ammo text is "loaded/reserve" (FalloutNVAccess/src/menus/HUDMainMenuHandler.cpp reads the same tile).
@@ -403,12 +444,21 @@ std::string ValidEnemyIds() {
 
 void FinishEngagement(Combat::StopReason reason) {
   ReleaseInputs();
-  // A shot-up bottle or crate may simply be removed from the world; that is the burst working, not a failure.
+  // A shot-up bottle or crate may simply be removed from the world or knocked behind cover; that is the burst
+  // working, not a failure.
   const bool objectRemoved = (reason == Combat::StopReason::TargetGone && !g_target.isActor);
-  if (objectRemoved)
+  const bool objectKnockedOutOfView =
+      (reason == Combat::StopReason::LineOfSightLost && !g_target.isActor && g_hitFeedback.ObjectReacted());
+  if (objectRemoved || objectKnockedOutOfView)
     reason = Combat::StopReason::ObjectFinished;
+  if (!g_target.isActor && g_hitFeedback.IsActive()) {
+    _MESSAGE("Combat object result for %s: shots=%d hits=%d displaced=%d (%.1f u) destroyed=%d removed=%d",
+             g_target.name.c_str(), g_hitFeedback.TotalShots(), g_hitFeedback.TotalHits(),
+             g_hitFeedback.ObjectDisplaced() ? 1 : 0, g_hitFeedback.MaxObjectDisplacement(),
+             g_hitFeedback.ObjectDestroyed() ? 1 : 0, objectRemoved ? 1 : 0);
+  }
   std::string message = (reason == Combat::StopReason::ObjectFinished && g_hitFeedback.IsActive())
-                            ? g_hitFeedback.DescribeObjectFinish(objectRemoved)
+                            ? g_hitFeedback.DescribeObjectFinish(objectRemoved, objectKnockedOutOfView)
                             : Combat::DescribeStop(reason, g_target.name, g_seekSight);
   if (reason == Combat::StopReason::Stalled && g_engagement.Blocker()[0])
     message += std::string(" (") + g_engagement.Blocker() + ".)";
@@ -419,6 +469,7 @@ void FinishEngagement(Combat::StopReason reason) {
   g_engagement.End();
   g_hitFeedback.Reset();
   g_shotTracker.Reset();
+  g_engagementHasFired = false;
   Walker::SetLookSuppressed(false);
   if (Walker::IsActive() && Walker::GetOwner() == Walker::Owner::Combat)
     Walker::Stop();
@@ -614,6 +665,8 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   float targetMaxHealth = -1.0f;
   if (target->IsActor())
     ReadHealth(static_cast<Actor *>(target), input.targetHealth, targetMaxHealth);
+  else
+    g_hitFeedback.ObserveObject(SampleObject(target, g_engagementHasFired));
   input.distance = Distance3D(player->GetPos(), target->GetPos());
   input.weapon = weapon.kind;
   input.automatic = weapon.automatic;
@@ -656,11 +709,15 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   shotSample.fireRate = weapon.fireRate;
   shotSample.firing = output.fire;
   const int fired = g_shotTracker.Update(shotSample);
+  if (output.fire || fired > 0)
+    g_engagementHasFired = true;
   if (fired > 0) {
     const float impactWindow =
         Combat::EstimateImpactWindow(weapon.kind, input.distance, weapon.hitscan, weapon.projectileSpeed);
     g_hitFeedback.RecordShots(fired, impactWindow, weapon.kind, weapon.automatic);
   }
+  if (!target->IsActor())
+    g_hitFeedback.ObserveObject(SampleObject(target, g_engagementHasFired));
   auto feedbackNotes = g_hitFeedback.Update(deltaTime, input.targetHealth, targetMaxHealth);
   if (!output.stop) {
     for (auto &note : feedbackNotes)
@@ -975,6 +1032,7 @@ void Reset(bool connectionLost) {
   g_hitFeedback.Reset();
   g_shotTracker.Reset();
   g_engagedWeaponId = 0;
+  g_engagementHasFired = false;
   g_wasEngaged = false;
   Walker::SetLookSuppressed(false);
   if (connectionLost) {
@@ -1220,8 +1278,11 @@ void StartAttack(const TargetSelection &selection, bool approach) {
   const WeaponState startWeapon = ReadWeapon(player);
   g_engagedWeaponKind = startWeapon.kind;
   g_engagedWeaponId = startWeapon.formId;
+  g_engagementHasFired = false;
   g_shotTracker.Reset();
   g_hitFeedback.Begin(selection.name, selection.isActor);
+  if (target && !selection.isActor)
+    g_hitFeedback.ObserveObject(SampleObject(target, false));
   {
     std::lock_guard lock(g_hitQueueMutex);
     g_pendingOutgoingHits.clear();
