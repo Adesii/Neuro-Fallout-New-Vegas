@@ -1,9 +1,9 @@
 #pragma once
 
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -50,7 +50,8 @@ public:
 
 private:
   JsonSchemaType m_type = JsonSchemaType::None;
-  std::map<std::string, JsonSchema> m_properties;
+  // Insertion order matters: GBNF-based local servers (e.g. llama.cpp) enforce property order from the schema.
+  std::vector<std::pair<std::string, std::shared_ptr<JsonSchema>>> m_properties;
   std::shared_ptr<JsonSchema> m_items;
   std::vector<std::string> m_required;
   std::vector<Value> m_enum;

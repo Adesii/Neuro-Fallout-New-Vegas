@@ -23,22 +23,24 @@ TEST("schema: object with typed, bounded, required properties") {
                        R"("required":["index"]})"));
 }
 
-TEST("schema: optional properties are not required and properties are sorted by name") {
+TEST("schema: optional properties are not required and properties keep insertion order") {
   auto schema = JsonSchema::Object();
   schema.Property("zeta", JsonSchema::String(), false);
   schema.Property("alpha", JsonSchema::Boolean(), true);
   CHECK_EQ(schema.Serialize(),
-           std::string(R"({"type":"object","properties":{"alpha":{"type":"boolean"},"zeta":{"type":"string"}},)"
+           std::string(R"({"type":"object","properties":{"zeta":{"type":"string"},"alpha":{"type":"boolean"}},)"
                        R"("required":["alpha"]})"));
 }
 
-TEST("schema: required names are not duplicated and redefining a property replaces it") {
+TEST("schema: required names are not duplicated and redefining a property replaces it in place") {
   auto schema = JsonSchema::Object();
   schema.Property("id", JsonSchema::String());
+  schema.Property("approach", JsonSchema::Boolean(), false);
   schema.Property("id", JsonSchema::Integer());
   schema.Required("id");
   CHECK_EQ(schema.Serialize(),
-           std::string(R"({"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]})"));
+           std::string(R"({"type":"object","properties":{"id":{"type":"integer"},"approach":{"type":"boolean"}},)"
+                       R"("required":["id"]})"));
 }
 
 TEST("schema: enum values keep their types") {

@@ -156,9 +156,18 @@ JsonSchema JsonSchema::Array(JsonSchema items) {
 }
 
 JsonSchema &JsonSchema::Property(std::string name, JsonSchema schema, bool required) {
-  auto [iter, inserted] = m_properties.insert_or_assign(std::move(name), std::move(schema));
-  if (required)
-    Required(iter->first);
+  auto value = std::make_shared<JsonSchema>(std::move(schema));
+  auto iter =
+      std::find_if(m_properties.begin(), m_properties.end(), [&](const auto &entry) { return entry.first == name; });
+  if (iter != m_properties.end()) {
+    iter->second = std::move(value);
+    if (required)
+      Required(iter->first);
+  } else {
+    m_properties.emplace_back(std::move(name), std::move(value));
+    if (required)
+      Required(m_properties.back().first);
+  }
   return *this;
 }
 
@@ -264,7 +273,7 @@ std::string JsonSchema::Serialize() const {
     object.Field("properties", [&]() {
       ObjectWriter properties(output);
       for (const auto &[name, schema] : m_properties)
-        properties.Field(name.c_str(), [&]() { output += schema.Serialize(); });
+        properties.Field(name.c_str(), [&]() { output += schema->Serialize(); });
     });
   }
   if (m_items)
