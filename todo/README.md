@@ -39,6 +39,7 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 47 | [Aim down sights automatically past 10 meters](47-auto-aim-down-sights.md) | Combat |
 | 49 | [Fix JSON string escaping upstream in libneurosdk](49-libneurosdk-json-escaping.md) (later; worked around in the plugin) | SDK / transport |
 | 53 | [Custom (plugin-defined) quests](53-custom-quests.md) | Quests |
+| 57 | [Fix hit feedback while attacking (hits and misses)](57-attack-hit-feedback.md) | Combat |
 
 ## To verify (implemented, waiting for an in-game test)
 
