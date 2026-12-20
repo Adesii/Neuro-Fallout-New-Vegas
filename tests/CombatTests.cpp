@@ -475,8 +475,8 @@ TEST("combat reporter: a weapon change and ammo exhaustion are each reported onc
 
 TEST("combat: stop messages always name what was being attacked") {
   for (auto reason : {StopReason::Requested, StopReason::TargetDead, StopReason::TargetGone, StopReason::ObjectFinished,
-                      StopReason::OutOfAmmo, StopReason::NoEffect, StopReason::LineOfSightLost, StopReason::Stalled,
-                      StopReason::Unreachable, StopReason::ControlsDisabled, StopReason::NoWeapon,
+                      StopReason::OutOfAmmo, StopReason::NoEffect, StopReason::Missing, StopReason::LineOfSightLost,
+                      StopReason::Stalled, StopReason::Unreachable, StopReason::ControlsDisabled, StopReason::NoWeapon,
                       StopReason::PlayerDied, StopReason::AreaChanged}) {
     CHECK(DescribeStop(reason, "Powder Ganger").find("Powder Ganger") != std::string::npos);
     CHECK(DescribeStop(reason, "Powder Ganger", true).find("Powder Ganger") != std::string::npos);
@@ -862,4 +862,49 @@ TEST("combat approach: a menu pauses the walk with everything else") {
   }
   walk.input.paused = false;
   CHECK(walk.Step(150.0f).approach);
+}
+
+TEST("combat engagement: 15 s without health dropping ends as Missing when shots miss and NoEffect when hits land") {
+  Engagement missing;
+  missing.Begin(true);
+  auto input = ReadyRanged();
+  input.automatic = true;
+  input.targetHealth = 100.0f;
+  input.hitTrackingAvailable = true;
+  input.shotsFired = 12;
+  input.targetHits = 0;
+  EngagementOutput last;
+  for (int frame = 0; frame < 600 && missing.IsActive(); ++frame)
+    last = missing.Update(input);
+  CHECK(last.stop == std::optional<StopReason>(StopReason::Missing));
+  CHECK(DescribeStop(StopReason::Missing, "Gecko").find("missing") != std::string::npos);
+
+  Engagement armored;
+  armored.Begin(true);
+  input.targetHits = 10;
+  for (int frame = 0; frame < 600 && armored.IsActive(); ++frame)
+    last = armored.Update(input);
+  CHECK(last.stop == std::optional<StopReason>(StopReason::NoEffect));
+  CHECK(DescribeStop(StopReason::NoEffect, "Deathclaw").find("hitting it") != std::string::npos);
+}
+
+TEST("combat engagement: hits before a health drop do not mask a later 15 s stretch of misses") {
+  Engagement engagement;
+  engagement.Begin(true);
+  auto input = ReadyRanged();
+  input.automatic = true;
+  input.targetHealth = 100.0f;
+  input.hitTrackingAvailable = true;
+  input.shotsFired = 3;
+  input.targetHits = 3;
+  engagement.Update(input);
+
+  // Target takes damage once (resets the ineffective window baseline), then all later shots miss.
+  input.targetHealth = 80.0f;
+  engagement.Update(input);
+  input.shotsFired = 20; // 17 more shots fired, 0 new hits
+  EngagementOutput last;
+  for (int frame = 0; frame < 600 && engagement.IsActive(); ++frame)
+    last = engagement.Update(input);
+  CHECK(last.stop == std::optional<StopReason>(StopReason::Missing));
 }

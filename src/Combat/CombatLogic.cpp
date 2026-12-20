@@ -130,8 +130,12 @@ std::string DescribeStop(StopReason reason, const std::string &target, bool soug
            " because your weapon is out of ammunition. Equip another weapon or find more ammo.";
   case StopReason::NoEffect:
     return "You stopped attacking " + name +
-           " because your attacks are not hurting it. It may be invulnerable or essential, or too heavily armored for "
-           "this weapon.";
+           " because your attacks are hitting it, but not hurting it. It may be invulnerable or essential, or too "
+           "heavily armored for this weapon.";
+  case StopReason::Missing:
+    return "You stopped attacking " + name +
+           " because your attacks kept missing for too long. Move closer, switch to a more accurate weapon, or try "
+           "VATS.";
   case StopReason::LineOfSightLost:
     if (soughtSight)
       return "You stopped attacking " + name +
@@ -306,15 +310,24 @@ EngagementOutput Engagement::Update(const EngagementInput &input) {
     m_blocker = "the shot is not lined up yet";
   }
 
-  // Progress watchdog: a live, reachable target that never loses health is not going to die from this.
+  // Progress watchdog: a live, reachable target that never loses health is not going to die from this. With outgoing
+  // hit tracking active, zero hits in the ineffective window means shots are missing rather than bouncing off armor.
   if (m_targetIsActor && input.targetHealth >= 0.0f) {
-    if (m_lastTargetHealth >= 0.0f && input.targetHealth < m_lastTargetHealth - 0.01f)
+    if (m_lastTargetHealth >= 0.0f && input.targetHealth < m_lastTargetHealth - 0.01f) {
       m_ineffectiveTime = 0.0f;
+      m_hitsAtIneffectiveStart = input.targetHits;
+      m_shotsAtIneffectiveStart = input.shotsFired;
+    }
     m_lastTargetHealth = input.targetHealth;
     if (canFire) {
       m_ineffectiveTime += input.dt;
-      if (m_ineffectiveTime >= kNoEffectLimit)
+      if (m_ineffectiveTime >= kNoEffectLimit) {
+        const int hitsInWindow = input.targetHits - m_hitsAtIneffectiveStart;
+        const int shotsInWindow = input.shotsFired - m_shotsAtIneffectiveStart;
+        if (input.hitTrackingAvailable && hitsInWindow <= 0 && shotsInWindow > 0)
+          return finish(StopReason::Missing);
         return finish(StopReason::NoEffect);
+      }
     }
   }
 

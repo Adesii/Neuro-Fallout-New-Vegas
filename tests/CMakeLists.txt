@@ -19,6 +19,7 @@ add_executable(neuro_fnv_tests
     ScopedStateTests.cpp
     PopupPolicyTests.cpp
     CombatTests.cpp
+    HitFeedbackTests.cpp
     StanceTests.cpp
     InputCoreTests.cpp
     ContextGateTests.cpp
@@ -53,6 +54,7 @@ add_executable(neuro_fnv_tests
     "${REPO}/src/Actions/Json/JsonSchema.cpp"
     "${REPO}/src/Combat/CombatLogic.cpp"
     "${REPO}/src/Combat/DamageLogic.cpp"
+    "${REPO}/src/Combat/HitFeedback.cpp"
     "${REPO}/src/Context/ContextGate.cpp"
     "${REPO}/src/Context/IdlePoker.cpp"
     "${REPO}/src/Context/MenuContext.cpp"

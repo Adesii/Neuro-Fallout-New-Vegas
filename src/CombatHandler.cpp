@@ -6,6 +6,7 @@
 #include "Actions/IdList.hpp"
 #include "Actions/PersistentActionSet.hpp"
 #include "Combat/DamageLogic.hpp"
+#include "Combat/HitFeedback.hpp"
 #include "Context/Distance.hpp"
 #include "GameAPI.h"
 #include "GameData.h"
@@ -96,6 +97,7 @@ struct EnemyEntry {
 };
 
 struct WeaponState {
+  uint32_t formId = 0;
   Combat::WeaponKind kind = Combat::WeaponKind::Unarmed;
   std::string name;
   bool automatic = false;
@@ -103,6 +105,10 @@ struct WeaponState {
   bool drawn = false;
   int clip = -1;
   int reserve = -1;
+  int ammoUse = 1;
+  float fireRate = 0.0f;
+  bool hitscan = false;
+  float projectileSpeed = 0.0f;
   float meleeRange = kMeleeBaseRange;
 };
 
@@ -121,6 +127,9 @@ float g_lineOfSightTimer = 0.0f;
 float g_aimLogTimer = 0.0f;
 bool g_lineOfSight = false;
 Combat::WeaponKind g_engagedWeaponKind = Combat::WeaponKind::Unarmed;
+uint32_t g_engagedWeaponId = 0;
+Combat::ShotTracker g_shotTracker;
+Combat::HitFeedback g_hitFeedback;
 // attack's `approach` (todo 55): the engagement walks toward a target it cannot see. The ground covered is its
 // progress measure; a failed walk ends it with Walker's own sentence.
 bool g_seekSight = false;
@@ -149,6 +158,7 @@ Combat::HitNotes g_hitNotes;
 Combat::DeathReporter g_deathReporter;
 std::mutex g_hitQueueMutex;
 std::vector<uint32_t> g_pendingHits;
+std::vector<uint32_t> g_pendingOutgoingHits;
 bool g_hitEventInstalled = false;
 float g_clock = 0.0f; // seconds of game time since the plugin started, for the per-attacker rate limit
 float g_fightStartHealth = -1.0f;
@@ -276,9 +286,16 @@ WeaponState ReadWeapon(PlayerCharacter *player) {
     return state;
   }
   const char *name = weapon->fullName.GetFullName();
+  state.formId = weapon->GetFormID();
   state.name = name && name[0] ? name : "Unnamed weapon";
   state.kind = Combat::ClassifyWeapon(weapon->eWeaponType);
   state.automatic = weapon->IsAutomatic();
+  state.ammoUse = std::max(1, static_cast<int>(weapon->ammoUse));
+  state.fireRate = weapon->fireRate;
+  if (weapon->projectile) {
+    state.hitscan = (weapon->projectile->projFlags & BGSProjectile::kFlags_Hitscan) != 0;
+    state.projectileSpeed = weapon->projectile->speed;
+  }
   if (Combat::NeedsReach(state.kind))
     state.meleeRange = kMeleeBaseRange * std::max(1.0f, weapon->reach);
   state.usesAmmo = state.kind == Combat::WeaponKind::Ranged && weapon->ammo.ammo != nullptr;
@@ -387,9 +404,12 @@ std::string ValidEnemyIds() {
 void FinishEngagement(Combat::StopReason reason) {
   ReleaseInputs();
   // A shot-up bottle or crate may simply be removed from the world; that is the burst working, not a failure.
-  if (reason == Combat::StopReason::TargetGone && !g_target.isActor)
+  const bool objectRemoved = (reason == Combat::StopReason::TargetGone && !g_target.isActor);
+  if (objectRemoved)
     reason = Combat::StopReason::ObjectFinished;
-  std::string message = Combat::DescribeStop(reason, g_target.name, g_seekSight);
+  std::string message = (reason == Combat::StopReason::ObjectFinished && g_hitFeedback.IsActive())
+                            ? g_hitFeedback.DescribeObjectFinish(objectRemoved)
+                            : Combat::DescribeStop(reason, g_target.name, g_seekSight);
   if (reason == Combat::StopReason::Stalled && g_engagement.Blocker()[0])
     message += std::string(" (") + g_engagement.Blocker() + ".)";
   if (reason == Combat::StopReason::Unreachable && !g_approachFailure.empty())
@@ -397,12 +417,42 @@ void FinishEngagement(Combat::StopReason reason) {
   g_approachFailed = false;
   g_approachFailure.clear();
   g_engagement.End();
+  g_hitFeedback.Reset();
+  g_shotTracker.Reset();
   Walker::SetLookSuppressed(false);
   if (Walker::IsActive() && Walker::GetOwner() == Walker::Owner::Combat)
     Walker::Stop();
   _MESSAGE("Combat engagement ended (%d): %s", static_cast<int>(reason), message.c_str());
   // The player's own stop_attack is already known to Neuro; everything else is news about why combat stopped.
   NeuroSDK::SendContext(message.c_str(), reason == Combat::StopReason::Requested);
+}
+
+void DrainOutgoingHits(PlayerCharacter *player, bool active) {
+  std::vector<uint32_t> victims;
+  {
+    std::lock_guard lock(g_hitQueueMutex);
+    victims.swap(g_pendingOutgoingHits);
+  }
+  if (!active || !g_hitFeedback.IsActive() || !player)
+    return;
+  for (uint32_t victimId : victims) {
+    if (victimId == g_target.referenceFormId) {
+      g_hitFeedback.RecordTargetHit();
+      _DMESSAGE("Combat outgoing hit on target %s (%08X) [hits=%d, shots=%d]", g_target.name.c_str(), victimId,
+                g_hitFeedback.TotalHits(), g_hitFeedback.TotalShots());
+      continue;
+    }
+    auto *victim = LookupReference(victimId);
+    if (!victim || !victim->IsActor())
+      continue;
+    Combat::BystanderHit hit;
+    hit.victimId = victimId;
+    hit.name = NameOf(victim);
+    hit.disposition = ClassifyActor(static_cast<Actor *>(victim), player);
+    g_hitFeedback.RecordBystanderHit(hit);
+    _DMESSAGE("Combat stray hit on %s (%08X, %s) while attacking %s", hit.name.c_str(), victimId,
+              Combat::DispositionName(hit.disposition), g_target.name.c_str());
+  }
 }
 
 // Measurements todos 03 / 27 / 56 ask for: where the eye, the target and the aim point are, where the aim point came
@@ -479,6 +529,7 @@ bool ShotLinedUp(PlayerCharacter *player, TESObjectREFR *target, const AimUtils:
 void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBlocked) {
   g_pulses.Advance(deltaTime);
   if (!g_engagement.IsActive()) {
+    DrainOutgoingHits(player, false);
     // Only the frame an engagement ends: releasing every frame wrote "no control" into the input hook constantly.
     // FinishEngagement and Reset release as well; this catches any other way the state machine went inactive.
     if (g_wasEngaged) {
@@ -490,10 +541,12 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   }
   g_wasEngaged = true;
   if (player->GetDead()) {
+    DrainOutgoingHits(player, false);
     FinishEngagement(Combat::StopReason::PlayerDied);
     return;
   }
   if (SpaceOf(player) != g_startSpace) {
+    DrainOutgoingHits(player, false);
     FinishEngagement(Combat::StopReason::AreaChanged);
     return;
   }
@@ -516,6 +569,8 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   input.targetPresent = target && SpaceOf(target) == g_startSpace;
   input.targetAlive = !(input.targetPresent && target->IsActor() && static_cast<Actor *>(target)->GetDead());
   if (!input.targetPresent || !input.targetAlive || paused) {
+    // Capture any final hit on a just-destroyed object before stopping; discard hits while paused (e.g. VATS).
+    DrainOutgoingHits(player, !paused);
     g_aimGate.Reset(); // the view may move while paused; settle again afterwards
     const auto output = g_engagement.Update(input);
     SetAttackHeld(false);
@@ -527,10 +582,16 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   const WeaponState weapon = ReadWeapon(player);
   // The last grenade or thrown weapon leaves the hand empty; do not turn that into an unarmed charge.
   if (g_engagedWeaponKind == Combat::WeaponKind::Thrown && weapon.kind != Combat::WeaponKind::Thrown) {
+    DrainOutgoingHits(player, false);
     FinishEngagement(Combat::StopReason::OutOfAmmo);
     return;
   }
   g_engagedWeaponKind = weapon.kind;
+  if (weapon.formId != g_engagedWeaponId) {
+    g_engagedWeaponId = weapon.formId;
+    g_hitFeedback.NotifyWeaponChanged(weapon.kind, weapon.automatic);
+  }
+  DrainOutgoingHits(player, true);
   AimUtils::PointSource pointSource = AimUtils::PointSource::Origin;
   const NiPoint3 point = AimPoint(target, &pointSource);
   g_lineOfSightTimer -= deltaTime;
@@ -550,10 +611,9 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
 
   input.fightDisabled = (player->pcControlFlags & PlayerCharacter::kControlFlag_Fight) != 0;
   input.lineOfSight = g_lineOfSight;
-  if (target->IsActor()) {
-    float maximum = 0.0f;
-    ReadHealth(static_cast<Actor *>(target), input.targetHealth, maximum);
-  }
+  float targetMaxHealth = -1.0f;
+  if (target->IsActor())
+    ReadHealth(static_cast<Actor *>(target), input.targetHealth, targetMaxHealth);
   input.distance = Distance3D(player->GetPos(), target->GetPos());
   input.weapon = weapon.kind;
   input.automatic = weapon.automatic;
@@ -564,6 +624,9 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   input.reserve = weapon.reserve;
   input.aimed = ShotLinedUp(player, target, error, weapon.kind, deltaTime);
   input.externalMovement = Walker::IsActive() && Walker::GetOwner() != Walker::Owner::Combat;
+  input.hitTrackingAvailable = g_hitEventInstalled;
+  input.targetHits = g_hitFeedback.TotalHits();
+  input.shotsFired = g_hitFeedback.TotalShots();
 
   const auto output = g_engagement.Update(input);
   SetAttackHeld(output.fire);
@@ -581,6 +644,29 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
     if (approachRunning)
       Walker::Stop();
   }
+
+  Combat::ShotSample shotSample;
+  shotSample.dt = deltaTime;
+  shotSample.weaponId = weapon.formId;
+  shotSample.weapon = weapon.kind;
+  shotSample.automatic = weapon.automatic;
+  shotSample.usesAmmo = weapon.usesAmmo;
+  shotSample.clip = weapon.clip;
+  shotSample.ammoUse = weapon.ammoUse;
+  shotSample.fireRate = weapon.fireRate;
+  shotSample.firing = output.fire;
+  const int fired = g_shotTracker.Update(shotSample);
+  if (fired > 0) {
+    const float impactWindow =
+        Combat::EstimateImpactWindow(weapon.kind, input.distance, weapon.hitscan, weapon.projectileSpeed);
+    g_hitFeedback.RecordShots(fired, impactWindow, weapon.kind, weapon.automatic);
+  }
+  auto feedbackNotes = g_hitFeedback.Update(deltaTime, input.targetHealth, targetMaxHealth);
+  if (!output.stop) {
+    for (auto &note : feedbackNotes)
+      g_pendingNotes.push_back(std::move(note));
+  }
+
   if (output.stop)
     FinishEngagement(*output.stop);
 }
@@ -591,7 +677,7 @@ void FlushNotes(bool force) {
   if (g_pendingNotes.empty() || (!force && g_noteCooldown > 0.0f))
     return;
   std::ostringstream text;
-  text << (g_inCombat ? "## Combat update" : "## Status update");
+  text << ((g_inCombat || g_engagement.IsActive()) ? "## Combat update" : "## Status update");
   for (const auto &note : g_pendingNotes)
     text << "\n- " << note;
   // Cleared only once the send went through: a note that could not be delivered is retried, not lost.
@@ -678,8 +764,9 @@ void ObserveCombatants(PlayerCharacter *player) {
 }
 
 // Runs inside the engine when any reference is hit: NVSE's built-in OnHit event passes the victim as its first
-// argument and the attacker as its second (xNVSE EventManager.cpp HandleGameEvent/EventCallback::Invoke). Only the
-// player as victim matters. The attacker is null for damage with no attacker (falls, fire, some hazards).
+// argument and the attacker as its second (xNVSE EventManager.cpp HandleGameEvent/EventCallback::Invoke). Incoming
+// hits (victim == player) feed DamageLogic (attacker is null for falls, fire, some hazards); outgoing hits
+// (attacker == player, victim != player) feed HitFeedback during attack engagements.
 void OnHitEvent(TESObjectREFR *, void *parameters) {
   if (!parameters)
     return;
@@ -687,10 +774,16 @@ void OnHitEvent(TESObjectREFR *, void *parameters) {
   auto *victim = static_cast<TESObjectREFR *>(args[0]);
   auto *attacker = static_cast<TESForm *>(args[1]);
   auto *player = PlayerCharacter::GetSingleton();
-  if (!victim || !player || victim != static_cast<TESObjectREFR *>(player))
+  if (!victim || !player)
     return;
-  std::lock_guard lock(g_hitQueueMutex);
-  g_pendingHits.push_back(attacker ? attacker->GetFormID() : 0);
+  auto *playerRef = static_cast<TESObjectREFR *>(player);
+  if (victim == playerRef) {
+    std::lock_guard lock(g_hitQueueMutex);
+    g_pendingHits.push_back(attacker ? attacker->GetFormID() : 0);
+  } else if (attacker == static_cast<TESForm *>(player)) {
+    std::lock_guard lock(g_hitQueueMutex);
+    g_pendingOutgoingHits.push_back(victim->GetFormID());
+  }
 }
 
 std::string OptionalName(TESObjectREFR *ref) {
@@ -879,6 +972,9 @@ void Process(bool gameplayBlocked) {
 void Reset(bool connectionLost) {
   ReleaseInputs();
   g_engagement.End();
+  g_hitFeedback.Reset();
+  g_shotTracker.Reset();
+  g_engagedWeaponId = 0;
   g_wasEngaged = false;
   Walker::SetLookSuppressed(false);
   if (connectionLost) {
@@ -908,6 +1004,7 @@ void Reset(bool connectionLost) {
   {
     std::lock_guard lock(g_hitQueueMutex);
     g_pendingHits.clear();
+    g_pendingOutgoingHits.clear();
   }
   g_fightStartHealth = -1.0f;
   g_healthTrailTimer = 0.0f;
@@ -926,9 +1023,9 @@ void InstallHitEvent() {
   }
   g_hitEventInstalled = g_eventInterface->SetNativeEventHandler("OnHit", OnHitEvent);
   if (g_hitEventInstalled)
-    _MESSAGE("Listening for OnHit events to attribute damage to the player");
+    _MESSAGE("Listening for OnHit events for incoming damage and outgoing hit feedback");
   else
-    _WARNING("Could not register the OnHit event handler; hits on the player cannot be attributed.");
+    _WARNING("Could not register the OnHit event handler; incoming damage and outgoing hit feedback are unavailable.");
 }
 
 bool IsEngaged() { return g_engagement.IsActive(); }
@@ -1120,7 +1217,15 @@ void StartAttack(const TargetSelection &selection, bool approach) {
   g_lineOfSightTimer = 0.0f;
   g_lineOfSight = inView;
   g_aimLogTimer = 0.0f;
-  g_engagedWeaponKind = ReadWeapon(player).kind;
+  const WeaponState startWeapon = ReadWeapon(player);
+  g_engagedWeaponKind = startWeapon.kind;
+  g_engagedWeaponId = startWeapon.formId;
+  g_shotTracker.Reset();
+  g_hitFeedback.Begin(selection.name, selection.isActor);
+  {
+    std::lock_guard lock(g_hitQueueMutex);
+    g_pendingOutgoingHits.clear();
+  }
   g_engagement.Begin(selection.isActor, approach);
   g_aimGate.Reset();
   _MESSAGE("Combat engagement started against %s (%08X)%s%s%s", selection.name.c_str(), selection.referenceFormId,

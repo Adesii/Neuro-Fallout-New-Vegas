@@ -9,8 +9,10 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
 - `attack`, `stop_attack`, `query_enemies`, `open_vats` are persistent gameplay actions. `attack` is available during
   all gameplay (shooting a bottle can be a quest step) and never becomes unavailable while an engagement runs.
   `stop_attack` stays registered while a menu is open, because an engagement pauses across menus instead of ending.
-- An engagement also ends with a "not hurting it" message after 15 s of attacking a reachable actor whose health never
-  drops (essential, invulnerable or over-armoured targets), and when a thrown weapon is used up and the hand empties.
+- An engagement also ends with a "not hurting it" message (`NoEffect`) after 15 s of attacking a reachable actor
+  whose health never drops while hits are landing (essential, invulnerable or over-armoured targets), with a
+  "kept missing" message (`Missing`) when outgoing hit tracking sees shots fired with zero hits over those 15 s
+  (todo 57), and when a thrown weapon is used up and the hand empties.
 - `attack` takes exactly one of `enemy_id` (from `query_enemies`) or `object_id` (from `query_nearby`), and optionally
   `approach` (boolean, todo 55). It engages until the target dies, ammo runs out, line of sight is lost for 8 s, or
   `stop_attack`. Calling it again retargets.
@@ -34,7 +36,15 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
   neutral whose Aggression is Very Aggressive or Frenzied (GECK order 0-3, read from `GECK.exe`) is only *labelled*
   hostile and sorted first, since it attacks on sight; the label never affects eligibility.
 - Non-actor `object_id` targets are free-aim: a bounded burst (5 shots, 1.5 s automatic, 3 swings), then a stop
-  message, because objects have no health to observe.
+  message (summarizing detected hits, removal, or undetected hits), because objects have no health to observe.
+- Outgoing hit/miss feedback (todo 57, `src/Combat/HitFeedback.*`): while an `attack` engagement runs, `CombatHandler`
+  queues outgoing `OnHit` events (`attacker == player`, `victim != player`) alongside shots fired (magazine decrements
+  scaled by `ammoUse`, or `Engagement::Update`'s firing output for melee/unarmed/thrown/unknown-clip weapons) and
+  projectile travel windows (`BGSProjectile::kFlags_Hitscan` / `speed`). Normal hits stay quiet on short fights;
+  rate-limited combat updates report sustained consecutive misses, low recent hit rates (`<= 35%`), hits landing for
+  zero damage, recovery after missing, periodic damage progress on long fights (every 8 s), and stray hits on
+  unintended bystanders (flagging friendly/neutral fire). Non-actor bursts summarize hit count or undetected hits in
+  the `ObjectFinished` stop message without mid-burst miss spam.
 - Combat context is event-driven and non-silent: combat start/end, health crossing a band (75/50/25/10%), radiation
   stages (every 200 rads), weapon change, empty magazine / no ammo, kills, and the reason every engagement stopped.
   The start message lists the hostile enemies with their ids (refreshed at that moment, so no query round trip) and the
@@ -78,11 +88,18 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
   (ids 2 and 3).
 
 - Hits: NVSE's built-in `OnHit` event through `NVSEEventManagerInterface::SetNativeEventHandler` (JG `PluginAPI.h`);
-  xNVSE `EventManager.cpp` `HandleGameEvent` / `EventCallback::Invoke` hand the native handler `{victim, attacker}`
-  (`s_lastOnHitVictim = source; s_lastOnHitAttacker = object`). Registered on `kMessage_DeferredInit`. The event name
-  is matched case-insensitively (`s_eventInfoMap` is an NVSE `UnorderedMap<const char*, ...>` whose keys hash with
-  `StrHashCI`), so `"OnHit"` finds the `"onhit"` built-in. A hit by her own thrown weapon or explosion arrives with the player
-  as attacker and is reported as a hazard ("your own weapon or explosive"), never as an actor.
+  xNVSE `EventManager.cpp` `HandleGameEvent` / `EventCallback::Invoke` (hooked at `0x005AC750`
+  `MarkBaseExtraListScriptEvent`) hand the native handler `{victim, attacker}` (`s_lastOnHitVictim = source;
+  s_lastOnHitAttacker = object`). Registered on `kMessage_DeferredInit`. The event name is matched case-insensitively
+  (`s_eventInfoMap` is an NVSE `UnorderedMap<const char*, ...>` whose keys hash with `StrHashCI`), so `"OnHit"` finds
+  the `"onhit"` built-in. `EventManager.cpp` deduplicates `(victim, attacker)` per frame (`s_lastOnHitVictim` /
+  `s_lastOnHitAttacker`, cleared in `EventManager::Tick()`), so multi-pellet shotgun hits arriving on the same frame
+  fire `OnHit` once per victim, and `IsValidReference` accepts both actors and `TESObjectREFR` (`kVtbl_TESObjectREFR`).
+  A hit by her own thrown weapon or explosion arrives with the player as both victim and attacker and is reported as a
+  hazard ("your own weapon or explosive"), never as an actor or outgoing hit.
+- Weapon shot/projectile fields (todo 57): `TESObjectWEAP::ammoUse` (0x102), `TESObjectWEAP::projectile` (0x118),
+  `TESObjectWEAP::fireRate` (0x134), `BGSProjectile::projFlags` (0x60, `kFlags_Hitscan = 0x1`) and
+  `BGSProjectile::speed` (0x68), cross-checked between vendored JG `nvse/GameForms.h` and `JIP-LN-NVSE/nvse/GameForms.h`.
 - Killer: `Actor::killer` at 0xC0 (JG `GameObjects.h`), read only when the pointer is one of the loaded references.
 
 ## Unverified, needs the game
@@ -124,6 +141,16 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
     not to a flanking spot or to cover.
 13. `attack` stopping the walk that was running (todo 50): that no key stays held when a quest or object walk is
     stopped mid-stride.
+14. Outgoing hit/miss feedback (todo 57):
+    - Whether `OnHit` fires reliably with `attacker == player` across ballistic, energy/plasma, melee/unarmed, and
+      thrown weapons (and whether 0-damage hits on essential/invulnerable/high-DT actors still fire `OnHit`, which
+      distinguishes `NoEffect` from `Missing`).
+    - Whether `OnHit` fires at all for non-actor `object_id` targets (e.g. bottles/clutter) — `IsValidReference` in
+      xNVSE allows `TESObjectREFR`, but whether the engine marks `kEvent_OnHit` on clutter/destructibles is unverified.
+    - Impact-window tuning (`0.40 s` hitscan, `0.65 s` melee, `distance / speed + 0.40 s` non-hitscan, `>= 1.0 s`
+      thrown) and miss-streak / accuracy thresholds (`3` semi-auto / `5` automatic / `2` thrown, `<= 35%` low hit rate).
+    - Friendly-fire disposition timing: whether a stray hit on a friendly/neutral NPC arrives before or after FNV
+      flips `fightingPlayer` on the aggro threshold hit.
 
 ## Manual in-game checklist
 
@@ -161,6 +188,18 @@ Setup: Goodsprings, a ranged weapon with ammo, a melee weapon, a neutral NPC, a 
     reporting with the enemy's name.
 13. Failure symptoms to report: stuck mouse button, permanent Walker lockout after VATS (check the 90 s watchdog log
     line), `Combat engagement ended` log lines with unexpected reasons, VATS refusing to open.
+14. Outgoing hit/miss feedback (todo 57):
+    - Attack a distant enemy with an inaccurate weapon (shotgun, SMG, or low-skill pistol/rifle at range) so shots
+      miss: combat updates report misses (not silence), and after ~15 s of misses the engagement stops with the
+      "kept missing" message rather than "invulnerable/armored". Check `neuro-fnv.log` for `Combat outgoing hit` lines.
+    - Attack an enemy at close range where shots land reliably: short fight stays quiet on hit feedback (no spam); on a
+      longer fight (>8 s) a periodic progress note confirms hits and remaining health.
+    - Attack at medium range with a slower projectile (plasma rifle, launcher, or grenade): projectiles in flight do
+      not trigger false miss warnings before impact.
+    - Attack with a melee weapon (landing swings and whiffing): hit/miss tracking works without magazine counters.
+    - Attack near a friendly or neutral NPC with a spread weapon: stray hits call out the bystander.
+    - Attack a bottle (`object_id`): verify whether `OnHit` fires (`Combat outgoing hit` log) and that `ObjectFinished`
+      reports landed hits, removal, or undetected hits honestly.
 
 ## Damage and death: unverified and checklist (todo 29)
 

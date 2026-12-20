@@ -65,6 +65,7 @@ enum class StopReason {
   ObjectFinished,
   OutOfAmmo,
   NoEffect,
+  Missing, // shots kept missing the target for too long (distinguished from NoEffect when hits land for 0 damage)
   LineOfSightLost,
   Stalled,
   Unreachable, // the walk toward the target (melee reach, or a clear view of it) failed
@@ -95,9 +96,12 @@ struct EngagementInput {
   int clip = -1;    // rounds in the magazine, -1 unknown
   int reserve = -1; // rounds in the inventory, -1 unknown
   bool aimed = false;
-  bool externalMovement = false; // Neuro's own walk command is moving the player
-  float travelled = 0.0f;        // ground the player has covered since the engagement began (any direction)
-  bool approachFailed = false;   // the walk `approach` asked for gave up (Walker reported a failure)
+  bool externalMovement = false;     // Neuro's own walk command is moving the player
+  float travelled = 0.0f;            // ground the player has covered since the engagement began (any direction)
+  bool approachFailed = false;       // the walk `approach` asked for gave up (Walker reported a failure)
+  bool hitTrackingAvailable = false; // true when outgoing OnHit tracking is active (distinguishes Missing vs NoEffect)
+  int targetHits = 0;                // confirmed hits on the target since the engagement began
+  int shotsFired = 0;                // shots/swings attempted since the engagement began
 };
 
 struct EngagementOutput {
@@ -155,6 +159,8 @@ private:
   float m_freeAimTime = 0.0f;
   float m_lastTargetHealth = -1.0f;
   float m_ineffectiveTime = 0.0f;
+  int m_hitsAtIneffectiveStart = 0;
+  int m_shotsAtIneffectiveStart = 0;
   int m_pulses = 0;
   const char *m_blocker = "";
 };

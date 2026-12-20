@@ -39,7 +39,6 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 47 | [Aim down sights automatically past 10 meters](47-auto-aim-down-sights.md) | Combat |
 | 49 | [Fix JSON string escaping upstream in libneurosdk](49-libneurosdk-json-escaping.md) (later; worked around in the plugin) | SDK / transport |
 | 53 | [Custom (plugin-defined) quests](53-custom-quests.md) | Quests |
-| 57 | [Fix hit feedback while attacking (hits and misses)](57-attack-hit-feedback.md) | Combat |
 
 ## To verify (implemented, waiting for an in-game test)
 
@@ -63,6 +62,7 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 54 | [Plan long routes over the game's map of navmeshes](to_verify/54-long-range-navmesh-map.md) (stages 1-5 built: engine chain log, engine-free `NavChain`, engine `NavMeshMap` + `NWalkerMap`, leg-by-leg chain following on every walk with `NWalkerDetour 5` switch, and target-cell snap fallback) | Walker / pathing |
 | 55 | [attack can walk toward a target that is not in view](to_verify/55-attack-approach-for-line-of-sight.md) (`approach` parameter, off unless asked for) | Combat |
 | 56 | [Shoot actors in the chest, not at a guessed height](to_verify/56-aim-at-the-chest.md) (the torso node from the game's body part data; the 70 / 35 heights are gone) | Aim / Combat |
+| 57 | [Fix hit feedback while attacking (hits and misses)](to_verify/57-attack-hit-feedback.md) (outgoing `OnHit` + shot/flight tracking in `src/Combat/HitFeedback.*`, `StopReason::Missing`, zero-damage distinction, bystander callouts) | Combat |
 
 ## Archive
 

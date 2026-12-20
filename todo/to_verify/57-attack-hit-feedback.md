@@ -1,7 +1,7 @@
 # 57 - Fix hit feedback while attacking (hits and misses)
 
-Status: open
-Area: Combat (`src/CombatHandler.cpp`, `src/Combat/CombatLogic.*`, `src/Combat/DamageLogic.*`)
+Status: to verify
+Area: Combat (`src/CombatHandler.cpp`, `src/Combat/CombatLogic.*`, `src/Combat/HitFeedback.*`)
 Source: designer, 2026-12-21
 Related: `to_verify/29-player-status-and-damage-context.md` (incoming `OnHit` hook), `47-auto-aim-down-sights.md`,
 `to_verify/56-aim-at-the-chest.md`, `archive/03-attack-object-aim.md`
@@ -50,13 +50,49 @@ wasting ammo). Distinguish missing shots from hits that land for little or no da
 - **Interaction with `StopReason::NoEffect`:** `Engagement` currently triggers `NoEffect` after 15 s without target
   health dropping. With hit tracking, distinguish "your shots keep missing" from "your hits are not hurting it".
 
-## Open questions
-- When shots *are* landing normally, should Neuro get periodic positive confirmation (e.g. hit count / target health
-  progress in the 3 s combat update), or stay mostly quiet on normal hits and focus feedback on misses / low hit rate?
-- If shots keep missing for an extended stretch (e.g. 15 s with no hits), should the engagement only warn her in
-  context, or also stop with a dedicated "shots keep missing" stop reason?
-- If stray bullets from an inaccurate weapon hit an unintended bystander (friendly fire), should that be called out
-  too?
+## Decisions (designer, 2026-12-21)
+- Normal hits: stay quiet on short normal fights; report misses, low hit rates, and zero-damage hits, plus brief
+  recovery confirmation after missing and periodic damage progress (~8 s) on long fights.
+- Extended misses (~15 s with zero hits): warn early in combat updates, and stop with a dedicated `StopReason::Missing`
+  message instead of `StopReason::NoEffect`.
+- Stray hits on unintended bystanders: call them out in the combat update, flagging friendly and neutral fire.
+
+## Result
+- Added engine-free `src/Combat/HitFeedback.{hpp,cpp}` (`EstimateImpactWindow`, `ShotTracker`, `HitFeedback`) and
+  registered it in `tests/CMakeLists.txt` with `tests/HitFeedbackTests.cpp`:
+  - `EstimateImpactWindow` computes per-shot flight/latency windows from `WeaponKind`, distance, hitscan flag, and
+    `BGSProjectile::speed` (clamped up to 4.5 s) so slow projectiles (plasma, launchers, thrown weapons) and melee
+    swing wind-ups are not reported as misses before impact.
+  - `ShotTracker` counts shots from magazine `clip` decrements scaled by `TESObjectWEAP::ammoUse` (ignoring reloads and
+    weapon swaps), with trigger rising-edge / `fireRate` fallback for melee, unarmed, thrown, and unreadable-clip
+    weapons.
+  - `HitFeedback` matches outgoing hits against in-flight shots (with an early-`OnHit` credit and a 0.15 s multi-pellet
+    merge window, plus a target-health-drop fallback), tracks consecutive misses (`3` semi-auto/melee, `5` automatic,
+    `2` thrown), low rolling hit rate (`<= 35%`), zero-damage hits (distinct from misses), recovery after missing,
+    periodic long-fight damage progress (8 s), per-bystander stray-hit callouts (8 s cooldown per actor), and honest
+    `ObjectFinished` summaries for non-actor targets.
+- Added `Combat::StopReason::Missing` and `EngagementInput::{hitTrackingAvailable, targetHits, shotsFired}` in
+  `src/Combat/CombatLogic.{hpp,cpp}` so the 15 s ineffective watchdog stops as `Missing` when shots fired with zero
+  hits (since the last health drop) and as `NoEffect` when hits are landing without reducing health (or when `OnHit`
+  tracking is unavailable).
+- Extended `CombatHandler::OnHitEvent` in `src/CombatHandler.cpp` to queue outgoing hits (`attacker == player`,
+  `victim != player`) without affecting self-hits or incoming damage; wired `ShotTracker` and `HitFeedback` into
+  `ProcessEngagement`, `StartAttack`, `FinishEngagement`, `Reset`, and `FlushNotes` (using `## Combat update` while an
+  engagement is active even before `pcInCombat` flips).
+- Updated `docs/combat.md` and `.claude/rules/combat.md`.
+
+### Checks run
+- `clang-format -i` on all changed C++ files.
+- `bash tools/test.sh`: 466/466 host unit tests passed (including 12 new tests in `tests/HitFeedbackTests.cpp` and 2
+  new tests in `tests/CombatTests.cpp`).
+- `just debug`: 32-bit Windows MSVC Debug build (`neuro-fnv.dll`) succeeded cleanly.
+
+### Unverified (needs in-game check)
+- Whether xNVSE `OnHit` fires reliably with `attacker == player` for ballistic, energy/plasma, melee/unarmed, and
+  thrown weapons, and for 0-damage hits on essential/invulnerable/high-DT actors.
+- Whether `OnHit` fires for non-actor `object_id` targets (bottles/clutter).
+- Impact-window, miss-streak, and accuracy-window tuning against real FNV weapon feel and reload/draw cadence.
+- Friendly-fire disposition timing on the hit that flips a friendly/neutral NPC hostile.
 
 ## Done when
 - Outgoing hits and misses during `attack` are tracked in engine-free, host-tested logic fed by `CombatHandler`.
