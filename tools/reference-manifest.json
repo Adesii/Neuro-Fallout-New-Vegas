@@ -3,7 +3,7 @@
     {
       "name": "neuro-sdk",
       "url": "https://github.com/VedalAI/neuro-sdk.git",
-      "revision": "0cad33ac692f6cc90d36747fea9bbc53ca34b97a",
+      "revision": "3957516556cf2185b3bdc21f1d3d6660e54186aa",
       "purpose": "Defines the Neuro API contract: which websocket messages and fields are valid (API/SPECIFICATION.md), plus API/BEST_PRACTICES.md and PROPOSALS.md. Consult it to decide whether a message, action schema or field is legal. Where BEST_PRACTICES.md prose disagrees with the live-tested behavior of Neuro-Skyrim-Integration, Skyrim wins on behavior; this repo still wins on what is valid. Not the project's C transport: that is the libs/libneurosdk submodule.",
       "targets": "Engine-independent (Neuro API protocol)",
       "license": "MIT",
@@ -14,7 +14,7 @@
     {
       "name": "Neuro-Skyrim-Integration",
       "url": "https://github.com/vituha230/Neuro-Skyrim-Integration.git",
-      "revision": "8cbec85a6232b6b3b00f91e58718789fd270a611",
+      "revision": "01b62f0e612b4961e70ac0c9e8f94b5f5f9205c3",
       "purpose": "Behavioral reference for Neuro-facing feature design: what to send to Neuro, when, how often, and when to suppress it (context content, poking/hinting, timing, per-menu action sets). Live-tested on stream. Source is in src/*Processor.cpp (one per menu or feature), script_sources/ (Papyrus) and docs/. Idea source only, not a code source: it targets Skyrim SE 1.6.1170 with SKSE and its script layer, so none of its engine mechanisms carry over to xNVSE. Invoke the skyrim-feature-port skill before using it.",
       "targets": "Skyrim SE 1.6.1170 (SKSE); not Fallout: New Vegas",
       "license": "MIT",
@@ -24,19 +24,19 @@
     },
     {
       "name": "FalloutNVAccess",
-      "url": "https://git.alex19ep.me/alex19EP/FalloutNVAccess.git",
-      "revision": "d24c62ef30394241d8b4920415acd1367fd0c776",
+      "url": "https://github.com/FalloutAccess/FalloutNVAccess.git",
+      "revision": "0694d7a876bdbfde6d411005318702558a0034aa",
       "purpose": "xNVSE screen-reader accessibility plugin for FNV. Contains reverse-engineered engine classes, layouts and offsets, plus concrete menu observation, inventory/Pip-Boy reading, dialogue and character-creation handling (start in src/). Consult it first for how a menu's tiles are read at runtime. Its README targets Vanilla UI Plus, so its tile paths may not exist in vanilla or other UI overhauls.",
       "targets": "FNV 1.4.0.525 via xNVSE; menu code assumes Vanilla UI Plus",
       "license": "MIT",
       "license_file": "LICENSE",
       "copy_allowed": "yes",
-      "caveat": "Copyright Alexander Epaneshnikov 2026. Preserve the notice in copied substantial portions; adapted definitions here are credited in src/defs/FalloutNVAccess-license.md. The revision is served by git.alex19ep.me. The former GitHub mirror (FalloutAccess/FalloutNVAccess) was not shown to contain this revision, so it is no longer used."
+      "caveat": "Copyright Alexander Epaneshnikov 2026. Preserve the notice in copied substantial portions; adapted definitions here are credited in src/defs/FalloutNVAccess-license.md. Hosted on GitHub (FalloutAccess/FalloutNVAccess); the former git.alex19ep.me origin now returns 404."
     },
     {
       "name": "itr-nvse",
       "url": "https://github.com/Into-The-Rough/itr-nvse.git",
-      "revision": "bb6163347af04530a6070049bb26025a4604fbb8",
+      "revision": "cab7d9b0165099ce5c27a8c438bdeb4bb99fe1d3",
       "purpose": "xNVSE plugin bundling engine fixes, gameplay tweaks, UI quality-of-life features and script commands/event hooks (see FEATURES.md). Consult it for engine hook, input and pathfinding patterns and for dialogue, radio, combat and VATS utilities. It is the provenance of this project's adapted src/itr/. Closer to gameplay logic than FalloutNVAccess, which is closer to menu reading.",
       "targets": "FNV 1.4.0.525 via xNVSE",
       "license": "MIT",
@@ -58,7 +58,7 @@
     {
       "name": "JohnnyGuitarNVSE",
       "url": "https://github.com/carxt/JohnnyGuitarNVSE.git",
-      "revision": "53617984a6cc22f3cd9814b7021bbf3cfedfc4f5",
+      "revision": "2690f5b18ae0e24206be150b3a1bfec1b1ed0894",
       "purpose": "JohnnyGuitar NVSE plugin: script functions, features and engine fixes (JG/, shared/). Source of the JG definitions already compiled here via libs/nvse/JG. Consult it for expanded Bethesda/Gamebryo class declarations, inventory/UI helpers and plugin command patterns, and to check this project's JG definitions against upstream.",
       "targets": "FNV 1.4.0.525 via NVSE",
       "license": "LGPL-2.1-only",
@@ -69,7 +69,7 @@
     {
       "name": "NVSE",
       "url": "https://github.com/xNVSE/NVSE.git",
-      "revision": "0ccd23ad885ddae533c1790a3fc56cd073e38de3",
+      "revision": "dfb7928077fd86e6498cb90af690547d1dd70de6",
       "purpose": "xNVSE runtime and plugin API: interfaces, plugin lifecycle, engine type declarations, script command implementation, nvse_plugin_example/. Consult it for the authoritative plugin API and message types. Compare with the vendored libs/nvse first; upstream may be newer than the vendored copy.",
       "targets": "FNV 1.4.0.525 via xNVSE",
       "license": "No top-level license. common/ has Ian Patterson's zlib-style license (common/common_license.txt, covers common/ only); nvse/Algohol/ is MIT; nothing else is licensed.",

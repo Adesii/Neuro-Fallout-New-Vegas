@@ -31,13 +31,7 @@ Checked against the [environment](https://code.claude.com/docs/en/cloud-environm
 
 Create an environment at claude.ai/code and select this repository.
 
-1. **Network access: Custom**, tick **Also include default list of common package managers**, and add under *Allowed domains*:
-
-   ```text
-   git.alex19ep.me
-   ```
-
-   The default (Trusted) list already contains everything else the base setup needs: `github.com` (SDK submodule and 8 of 9 references), `raw.githubusercontent.com` (json.h fallback), `pypi.org` and `files.pythonhosted.org` (CMake upgrade), `archive.ubuntu.com` and `security.ubuntu.com` (apt). Staying on plain **Trusted** works but leaves `FalloutNVAccess` (served by `git.alex19ep.me`) missing and the setup reports `DEGRADED`. **None** blocks every fetch. The docs say GitHub traffic goes through a proxy that serves the repositories attached to the session and refuses archive downloads of others, even public ones; they do not say whether `git clone`/`git fetch` of *other* GitHub repositories works. The scripts handle both outcomes (see *What degraded means*); the first real session tells you which one you got.
+1. **Network access: Trusted** (default). The default Trusted list already contains everything the base setup needs: `github.com` (SDK submodule and all 9 references), `raw.githubusercontent.com` (json.h fallback), `pypi.org` and `files.pythonhosted.org` (CMake upgrade), `archive.ubuntu.com` and `security.ubuntu.com` (apt). **None** blocks every fetch. The docs say GitHub traffic goes through a proxy that serves the repositories attached to the session and refuses archive downloads of others, even public ones; they do not say whether `git clone`/`git fetch` of *other* GitHub repositories works. The scripts handle both outcomes (see *What degraded means*); the first real session tells you which one you got.
 2. **Setup script** (runs as root before Claude starts, in a separate step from the session; environment variables are **not** set yet, so set anything the script needs inside it). It must exit 0, finish in roughly five minutes to be cached, and is skipped while the cache exists. Paste:
 
    ```bash
@@ -78,7 +72,7 @@ Checked against the [Cloud environments](https://learn.chatgpt.com/docs/environm
 1. **Repository:** this repository. Codex reads `AGENTS.md` (merged from the repository root down, 32 KiB combined by default); `AGENTS.md` points to `CLAUDE.md`.
 2. **Setup script:** `bash tools/cloud-setup.sh`. Setup scripts run with internet access; the legacy page says the agent phase has none by default, so everything that needs the network happens here. Use the plain form (no `--exit-zero`) so a degraded exit code `3` stays visible; add `--exit-zero` if your environment treats a non-zero setup exit as a failure.
 3. **Maintenance script** (runs when a cached container is resumed; the legacy page says the cache lasts up to 12 hours): `bash tools/ensure-env.sh --force`. It re-links from the cache and fetches only what is missing, so a stale container recovers. Setup scripts run in a separate shell: exports do not persist into the agent phase.
-4. **Internet access:** keep the agent phase off or restricted. If you restrict to a domain allowlist, use the **Common dependencies** preset and add `git.alex19ep.me`; whether the setup phase honours the allowlist is not documented. If the agent phase restricts methods to GET, HEAD and OPTIONS, `git fetch` over HTTPS (which POSTs) fails there; the references prepared during setup avoid needing it.
+4. **Internet access:** keep the agent phase off or restricted. If you restrict to a domain allowlist, the **Common dependencies** preset covers `github.com` (all 9 references and the SDK submodule); whether the setup phase honours the allowlist is not documented. If the agent phase restricts methods to GET, HEAD and OPTIONS, `git fetch` over HTTPS (which POSTs) fails there; the references prepared during setup avoid needing it.
 5. **Environment variables / secrets:** none required. Secrets are only available to setup scripts (legacy page). Changing scripts, variables or secrets invalidates the cache; use *Reset cache* after changing reference pins.
 6. If you use the setup conversation, give the setup agent this instruction:
 
@@ -110,7 +104,7 @@ Keep `FalloutNVNeuroPlugin` unset in the cloud: deployment is local-only and the
 
 `tools/reference-manifest.json` locks upstream repositories to full commit IDs and describes their research purpose. These repositories are not linked into the plugin and their dependencies need not be built. Setup populates the ignored `.reference-data/repos/` and writes the ignored `.references`. Agents should read [reference-research.md](reference-research.md), not modify external repositories.
 
-Hosts the manifest needs (`python3 tools/references.py hosts`): `github.com` (eight references) and `git.alex19ep.me` (`FalloutNVAccess`). The SDK submodule (`.gitmodules`) is on `github.com` too. Each pinned commit is fetched with `git fetch --depth 1 <url> <full-sha>`, falling back to a blobless clone for servers that refuse fetch-by-SHA. Fetch-by-SHA was tested successfully against both real hosts from a development machine; the blobless fallback was only exercised against a simulated refusal.
+Hosts the manifest needs (`python3 tools/references.py hosts`): `github.com` (all nine references). The SDK submodule (`.gitmodules`) is on `github.com` too. Each pinned commit is fetched with `git fetch --depth 1 <url> <full-sha>`, falling back to a blobless clone for servers that refuse fetch-by-SHA. Fetch-by-SHA was tested successfully against `github.com` from a development machine; the blobless fallback was only exercised against a simulated refusal.
 
 On a local machine, keep the existing valid two-line `.references`, or explicitly configure roots:
 
