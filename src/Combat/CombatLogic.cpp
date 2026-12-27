@@ -17,10 +17,18 @@ constexpr float kDisabledLimit = 3.0f;
 constexpr float kNoEffectLimit = 15.0f;
 constexpr float kDrawRetry = 1.5f;
 constexpr float kReloadRetry = 2.0f;
+constexpr float kActionTransitionDebounce = 0.5f;
+// Non-actor burst limits: when magazine clip tracking is active (`usesAmmo && clip >= 0`), count actual shots fired
+// (so draw, reload, and bolt-action cycles never short-change the burst), with a generous pulse cap as a safety
+// ceiling. Weapons without a readable magazine fall back to trigger pulses.
+constexpr int kFreeAimRangedShots = 3;
 constexpr int kFreeAimRangedPulses = 5;
+constexpr int kFreeAimRangedSafetyPulses = 20;
 constexpr int kFreeAimMeleePulses = 3;
 constexpr int kFreeAimThrownPulses = 1;
 constexpr float kFreeAimAutomaticSeconds = 1.5f;
+constexpr float kFreeAimSettleSeconds = 0.40f;
+constexpr float kFreeAimMaxSettleSeconds = 2.0f;
 constexpr float kRadiationStageSize = 200.0f;
 constexpr int kMaxRadiationStage = 5;
 constexpr float kHealthThresholds[] = {0.75f, 0.50f, 0.25f, 0.10f};
@@ -97,6 +105,15 @@ WeaponKind ClassifyWeapon(int weaponType) {
 }
 
 bool NeedsReach(WeaponKind kind) { return kind == WeaponKind::Unarmed || kind == WeaponKind::Melee; }
+
+bool IsDrawingAction(int16_t action) {
+  return action == AnimAction::kEquipWeapon || action == AnimAction::kUnequipWeapon;
+}
+
+bool IsReloadingAction(int16_t action) {
+  return action == AnimAction::kReload || action == AnimAction::kReloadLoopStart ||
+         action == AnimAction::kReloadLoopEnd || action == AnimAction::kReloadLoop;
+}
 
 const char *WeaponKindName(WeaponKind kind) {
   switch (kind) {
@@ -203,6 +220,33 @@ EngagementOutput Engagement::Update(const EngagementInput &input) {
   m_drawCooldown = std::max(0.0f, m_drawCooldown - input.dt);
   m_reloadCooldown = std::max(0.0f, m_reloadCooldown - input.dt);
 
+  // For non-actor bursts, once the target shot count is fired (or the object is destroyed), release the trigger and
+  // wait briefly for the final shot's impact/physics knockback to register before ending. Checking this before the
+  // ammo checks ensures a final shot that empties the last round still reports the object result instead of OutOfAmmo.
+  const bool countedRangedBurst =
+      !m_targetIsActor && !input.automatic && input.weapon == WeaponKind::Ranged && input.usesAmmo && input.clip >= 0;
+  if (!m_targetIsActor) {
+    if (!m_freeAimFinishing &&
+        (input.objectDestroyed || (countedRangedBurst && input.shotsFired >= kFreeAimRangedShots))) {
+      m_freeAimFinishing = true;
+      m_freeAimSettleTime = 0.0f;
+      m_triggerDown = false;
+    }
+    if (m_freeAimFinishing) {
+      output.fire = false;
+      m_triggerDown = false;
+      m_blocker = "waiting for final shot to land";
+      if (input.objectReacted)
+        return finish(StopReason::ObjectFinished);
+      m_freeAimSettleTime += input.dt;
+      const bool waitedMinimum = m_freeAimSettleTime >= kFreeAimSettleSeconds;
+      const bool shotsSettled = input.inFlightShots <= 0 || m_freeAimSettleTime >= kFreeAimMaxSettleSeconds;
+      if (waitedMinimum && shotsSettled)
+        return finish(StopReason::ObjectFinished);
+      return output;
+    }
+  }
+
   if (input.fightDisabled) {
     m_triggerDown = false;
     m_blocker = "the fight control is disabled";
@@ -213,10 +257,11 @@ EngagementOutput Engagement::Update(const EngagementInput &input) {
   }
   m_disabledTime = 0.0f;
 
-  if (input.usesAmmo && input.clip == 0 && input.reserve == 0)
+  if (input.usesAmmo && input.clip == 0 && input.reserve == 0 && !input.reloading)
     return finish(StopReason::OutOfAmmo);
   // The reserve is read from the HUD and can be missing; a magazine that never refills is then the only sign.
-  if (input.usesAmmo && input.clip == 0 && input.reserve < 0) {
+  // While the engine is actively playing a reload animation, reserve ammo is known to exist so do not time out.
+  if (input.usesAmmo && input.clip == 0 && input.reserve < 0 && !input.reloading) {
     m_emptyClipTime += input.dt;
     if (m_emptyClipTime >= kEmptyClipUnknownReserveLimit)
       return finish(StopReason::OutOfAmmo);
@@ -226,13 +271,21 @@ EngagementOutput Engagement::Update(const EngagementInput &input) {
 
   bool canFire = true;
   m_blocker = "";
-  if (input.weapon != WeaponKind::Unarmed && !input.weaponDrawn) {
+  if (input.weaponDrawing) {
+    canFire = false;
+    m_blocker = "the weapon is being drawn";
+    m_drawCooldown = std::max(m_drawCooldown, kActionTransitionDebounce);
+  } else if (input.weapon != WeaponKind::Unarmed && !input.weaponDrawn) {
     canFire = false;
     m_blocker = "the weapon is not drawn";
     if (m_drawCooldown <= 0.0f) {
       output.tapReadyWeapon = true;
       m_drawCooldown = kDrawRetry;
     }
+  } else if (input.reloading) {
+    canFire = false;
+    m_blocker = "the weapon is reloading";
+    m_reloadCooldown = std::max(m_reloadCooldown, kActionTransitionDebounce);
   } else if (input.usesAmmo && input.clip == 0) {
     canFire = false;
     m_blocker = "the weapon is reloading";
@@ -349,8 +402,11 @@ EngagementOutput Engagement::Update(const EngagementInput &input) {
     m_triggerDown = true;
     if (!m_targetIsActor) {
       m_freeAimTime += input.dt;
-      if (m_freeAimTime >= kFreeAimAutomaticSeconds)
-        return finish(StopReason::ObjectFinished);
+      if (m_freeAimTime >= kFreeAimAutomaticSeconds) {
+        m_freeAimFinishing = true;
+        m_freeAimSettleTime = 0.0f;
+        m_triggerDown = false;
+      }
     }
   } else {
     m_pulseTimer += input.dt;
@@ -359,8 +415,11 @@ EngagementOutput Engagement::Update(const EngagementInput &input) {
         m_triggerDown = false;
         m_pulseTimer = 0.0f;
         ++m_pulses;
-        if (!m_targetIsActor && m_pulses >= FreeAimPulseLimit(input.weapon))
-          return finish(StopReason::ObjectFinished);
+        const int pulseLimit = countedRangedBurst ? kFreeAimRangedSafetyPulses : FreeAimPulseLimit(input.weapon);
+        if (!m_targetIsActor && m_pulses >= pulseLimit) {
+          m_freeAimFinishing = true;
+          m_freeAimSettleTime = 0.0f;
+        }
       }
     } else if (m_pulseTimer >= PulseOff(input.weapon)) {
       m_triggerDown = true;

@@ -429,11 +429,16 @@ std::string HitFeedback::DescribeObjectFinish(bool removedFromWorld, bool knocke
     return "You finished attacking " + target + "; it is no longer there (it may have been destroyed or knocked away).";
   }
   if (m_totalShots > 0) {
-    return "You finished attacking " + target +
-           "; it did not move or take detectable damage (your shots may have missed, or this object does not react to "
+    const std::string attemptSummary =
+        NeedsReach(m_weapon) ? (std::to_string(m_totalShots) + (m_totalShots == 1 ? " swing" : " swings"))
+                             : (std::to_string(m_totalShots) + (m_totalShots == 1 ? " shot fired" : " shots fired"));
+    return "You finished attacking " + target + " (" + attemptSummary +
+           "); it did not move or take detectable damage (your shots may have missed, or this object does not react to "
            "hits). Look at the result yourself and use attack again if needed.";
   }
-  return DescribeStop(StopReason::ObjectFinished, m_targetName);
+  return "You finished attacking " + target +
+         ", but no shots were actually fired (your weapon may still have been busy or unable to fire). Use attack "
+         "again to retry.";
 }
 
 } // namespace Combat

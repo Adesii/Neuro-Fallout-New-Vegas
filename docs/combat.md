@@ -35,10 +35,12 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
   excluded from `query_enemies`, `attack` and VATS. Neutrals are listed and attackable: that is Neuro's choice. A
   neutral whose Aggression is Very Aggressive or Frenzied (GECK order 0-3, read from `GECK.exe`) is only *labelled*
   hostile and sorted first, since it attacks on sight; the label never affects eligibility.
-- Non-actor `object_id` targets are free-aim: a bounded burst (5 shots, 1.5 s automatic, 3 swings), then a stop
-  message summarizing detected reaction (destruction via `GetDestroyed()`, `ExtraObjectHealth` drops, Havok physics
-  knockback displacement, removal, or no reaction), because FNV's `OnHit` event does not fire for clutter objects
-  like bottles.
+- Non-actor `object_id` targets are free-aim: a bounded burst (3 actual shots for semi-auto weapons with a readable
+  magazine, 5 trigger pulses when clip is unavailable, 1.5 s of active automatic fire, 3 melee swings, or 1 throw),
+  waiting through weapon draw/reload animations without burning burst progress and settling briefly after the last shot
+  for impact/physics knockback, then a stop message summarizing detected reaction (destruction via `GetDestroyed()`,
+  `ExtraObjectHealth` drops, Havok physics knockback displacement, removal, or shot count with no reaction), because
+  FNV's `OnHit` event does not fire for clutter objects like bottles.
 - Outgoing hit/miss feedback (todo 57, `src/Combat/HitFeedback.*`): while an `attack` engagement runs, `CombatHandler`
   queues outgoing `OnHit` events (`attacker == player`, `victim != player`) alongside shots fired (magazine decrements
   scaled by `ammoUse`, or `Engagement::Update`'s firing output for melee/unarmed/thrown/unknown-clip weapons) and
@@ -69,8 +71,12 @@ rules, covered by `tests/CombatTests.cpp`), `src/Actions/Combat/`. Cloud cannot 
 - Fighting the player: `Actor::isInCombat` (0x104), `combatTarget` (0x128), `combatTargets` (0x12C), as read by
   JohnnyGuitarNVSE `IsCombatTarget`. Player combat flag: `PlayerCharacter::pcInCombat` (0xDF0).
 - Loaded ammo: `MiddleHighProcess::ammoInfo` (0x118) `->iNumber`, weapon drawn: `isWeaponOut` (0x135), process level
-  at BaseProcess 0x28 (JIP-LN-NVSE `Actor::GetAmmoInfo`). Reserve ammo is scraped from the HUD `tile058` text
-  `loaded/reserve`, as FalloutNVAccess `HUDMainMenuHandler.cpp` does; it is unknown when the HUD text is absent.
+  at BaseProcess 0x28 (JIP-LN-NVSE `Actor::GetAmmoInfo`). Active animation action: `HighProcess::currentAction`
+  (offset 0x2EC when `processLevel == 0`, cross-checked across vendored JG `nvse/GameProcess.h`, JIP-LN-NVSE
+  `nvse/GameProcess.h:806-827,1164`, and JohnnyGuitarNVSE `BSEnums.hpp:707-729`: `0` EquipWeapon, `1` UnequipWeapon,
+  `9` Reload, `15` ReloadLoopStart, `16` ReloadLoopEnd, `17` ReloadLoop). Reserve ammo is scraped from the HUD
+  `tile058` text `loaded/reserve`, as FalloutNVAccess `HUDMainMenuHandler.cpp` does; it is unknown when the HUD text is
+  absent.
 - Input: mouse bindings are the DirectInput button index in `OSInputGlobals::mouseBinds`, hooked at index 256 + n
   (`src/hooks`); `src/utils/InputUtils` resolves the Attack control that way, keyboard otherwise.
 - Line of sight: a Havok ray on layer 37 (`LAYER_LINEOFSIGHT`) via `TES::PickObject`, copied from
@@ -207,8 +213,11 @@ Setup: Goodsprings, a ranged weapon with ammo, a melee weapon, a neutral NPC, a 
       not trigger false miss warnings before impact.
     - Attack with a melee weapon (landing swings and whiffing): hit/miss tracking works without magazine counters.
     - Attack near a friendly or neutral NPC with a spread weapon: stray hits call out the bystander.
-    - Attack a bottle (`object_id`): verify whether `OnHit` fires (`Combat outgoing hit` log) and that `ObjectFinished`
-      reports landed hits, removal, or undetected hits honestly.
+    - Attack a bottle (`object_id`): verify `ObjectFinished` reports landed hits, removal, or shot count with no
+      reaction honestly. Repeat once with the weapon **holstered** (should finish drawing first and still fire a full
+      3-shot burst, not 2) and once with **1 round left in the magazine** (should reload after shot 1, wait for the
+      reload animation to finish, and fire shots 2 and 3 instead of stopping at 1 shot). Check `Aim <name>:` (`action`
+      / `drawn` / `clip`) and `Combat object result` lines in `neuro-fnv.log`.
 
 ## Damage and death: unverified and checklist (todo 29)
 

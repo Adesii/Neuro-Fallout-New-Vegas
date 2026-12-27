@@ -306,7 +306,13 @@ TEST("hit feedback: non-actor objects summarize hits, removal, or undetected hit
   missedObj.Begin("Sunset Sarsaparilla", false);
   missedObj.RecordShots(5, 0.3f, WeaponKind::Ranged, false);
   CHECK(missedObj.Update(1.0f, -1.0f, -1.0f).empty()); // no mid-burst miss spam
-  CHECK(missedObj.DescribeObjectFinish(false).find("did not move or take detectable damage") != std::string::npos);
+  const std::string missedText = missedObj.DescribeObjectFinish(false);
+  CHECK(missedText.find("5 shots fired") != std::string::npos);
+  CHECK(missedText.find("did not move or take detectable damage") != std::string::npos);
+
+  HitFeedback zeroShots;
+  zeroShots.Begin("Sunset Sarsaparilla", false);
+  CHECK(zeroShots.DescribeObjectFinish(false).find("no shots were actually fired") != std::string::npos);
 }
 
 TEST("hit feedback: non-actor clutter detects physics knockback, destructible damage, and destroyed state") {

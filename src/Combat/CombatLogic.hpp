@@ -4,6 +4,7 @@
 // machine, combat context notes and `attack` argument parsing. Nothing here reads game memory, so the host tests
 // can cover it. CombatHandler feeds it engine observations and applies its outputs.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -58,6 +59,21 @@ WeaponKind ClassifyWeapon(int weaponType);
 bool NeedsReach(WeaponKind kind);
 const char *WeaponKindName(WeaponKind kind);
 
+// HighProcess::currentAction values (offset 0x2EC, verified across JIP-LN-NVSE nvse/GameProcess.h:806-827 and
+// JohnnyGuitarNVSE BSEnums.hpp:707-729). Vendored libs/nvse/JG/nvse/GameProcess.h only names through 13.
+namespace AnimAction {
+inline constexpr int16_t kNone = -1;
+inline constexpr int16_t kEquipWeapon = 0;
+inline constexpr int16_t kUnequipWeapon = 1;
+inline constexpr int16_t kReload = 9;
+inline constexpr int16_t kReloadLoopStart = 15;
+inline constexpr int16_t kReloadLoopEnd = 16;
+inline constexpr int16_t kReloadLoop = 17;
+} // namespace AnimAction
+
+bool IsDrawingAction(int16_t action);
+bool IsReloadingAction(int16_t action);
+
 enum class StopReason {
   Requested,
   TargetDead,
@@ -92,6 +108,8 @@ struct EngagementInput {
   bool automatic = false;
   float meleeRange = 100.0f;
   bool weaponDrawn = false;
+  bool weaponDrawing = false; // EquipWeapon or UnequipWeapon animation is playing
+  bool reloading = false;     // Reload or ReloadLoop* animation is playing
   bool usesAmmo = false;
   int clip = -1;    // rounds in the magazine, -1 unknown
   int reserve = -1; // rounds in the inventory, -1 unknown
@@ -102,6 +120,9 @@ struct EngagementInput {
   bool hitTrackingAvailable = false; // true when outgoing OnHit tracking is active (distinguishes Missing vs NoEffect)
   int targetHits = 0;                // confirmed hits on the target since the engagement began
   int shotsFired = 0;                // shots/swings attempted since the engagement began
+  int inFlightShots = 0;             // unconfirmed shots still within their impact window
+  bool objectReacted = false;        // non-actor target already moved, took object damage, was destroyed, or got OnHit
+  bool objectDestroyed = false;      // non-actor target is already destroyed
 };
 
 struct EngagementOutput {
@@ -157,6 +178,8 @@ private:
   float m_drawCooldown = 0.0f;
   float m_reloadCooldown = 0.0f;
   float m_freeAimTime = 0.0f;
+  bool m_freeAimFinishing = false;
+  float m_freeAimSettleTime = 0.0f;
   float m_lastTargetHealth = -1.0f;
   float m_ineffectiveTime = 0.0f;
   int m_hitsAtIneffectiveStart = 0;

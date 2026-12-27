@@ -86,15 +86,31 @@ wasting ammo). Distinguish missing shots from hits that land for little or no da
   `ExtraObjectHealth` (`0x56`, `float` at `+0x0C`) creation/drops, and `TESForm::GetDestroyed()`, plus logging
   `Combat object result` and treating a bottle knocked behind cover as hit-and-knocked-out-of-view rather than a
   line-of-sight failure.
+- Follow-up after 2026-12-27 Goodsprings bottle feedback (holstered draw and mid-burst reload):
+  - Read `HighProcess::currentAction` (`+0x2EC` when `processLevel == 0`, verified across JIP-LN-NVSE and
+    JohnnyGuitarNVSE: `0` EquipWeapon, `1` UnequipWeapon, `9` Reload, `15/16/17` ReloadLoop*) in `CombatHandler::ReadWeapon`
+    and gate `Combat::Engagement` on `weaponDrawing` and `reloading`. Firing, burst counters, `ReadyItem` retries, and
+    `OutOfAmmo` checks all wait while draw or reload animations are actively playing (even after `isWeaponOut` flips
+    early mid-draw or `clip` refills mid-reload).
+  - For semi-auto ranged bursts on non-actor objects with readable magazines (`usesAmmo && clip >= 0`), count actual
+    shots fired (`kFreeAimRangedShots = 3`, with a 20-pulse safety ceiling) instead of blind DirectInput trigger pulses,
+    and add a brief post-burst impact settle wait (`0.40 s`, or until in-flight shots settle up to `2.0 s`, exiting
+    immediately when the object reacts) so the final shot can register and never misreports `OutOfAmmo` on the last
+    round.
+  - Updated `HitFeedback::DescribeObjectFinish` to include actual shot/swing counts when no reaction is detected and to
+    report honestly when zero shots were fired.
 - Updated `docs/combat.md` and `.claude/rules/combat.md`.
 
 ### Checks run
 - `clang-format -i` on all changed C++ files.
-- `bash tools/test.sh`: 467/467 host unit tests passed (including 13 tests in `tests/HitFeedbackTests.cpp` and 2 new
-  tests in `tests/CombatTests.cpp`).
+- `bash tools/test.sh`: 471/471 host unit tests passed (including 13 tests in `tests/HitFeedbackTests.cpp` and 5 new
+  draw, reload, and settle tests in `tests/CombatTests.cpp`).
 - `just debug`: 32-bit Windows MSVC Debug build (`neuro-fnv.dll`) succeeded cleanly.
 
 ### Unverified (needs in-game check)
+- Whether `HighProcess::currentAction` (`0x2EC`) reliably reports `0`/`1` during weapon draw/holster and `9`/`15`/`16`/`17`
+  during magazine and single-shell reloads on the player in FNV 1.4.0.525 (`Aim <name>:` now logs `action` alongside
+  `drawn` and `clip`).
 - Whether xNVSE `OnHit` fires reliably with `attacker == player` for ballistic, energy/plasma, melee/unarmed, and
   thrown weapons, and for 0-damage hits on essential/invulnerable/high-DT actors.
 - Whether `ObserveObject` displacement (`>= 6` units), `ExtraObjectHealth`, and `GetDestroyed()` cleanly detect hits
@@ -117,5 +133,6 @@ wasting ammo). Distinguish missing shots from hits that land for little or no da
    false miss reports.
 4. Attack with a melee weapon (both landing swings and whiffing): hit/miss tracking works sensibly without ammo/clip
    counters.
-5. Attack a non-actor object (`object_id`, e.g. bottles): verify whether `OnHit` fires for objects and that feedback
-   reflects hits/misses accurately (or explicitly notes when object hit detection is unavailable).
+5. Attack a non-actor object (`object_id`, e.g. bottles): verify `ObjectFinished` reflects hits/misses accurately,
+   including once with a holstered weapon (full 3-shot burst after draw completes) and once with 1 round left in the
+   magazine (continues firing after reload completes instead of stopping at 1 shot).

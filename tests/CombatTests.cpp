@@ -908,3 +908,137 @@ TEST("combat engagement: hits before a health drop do not mask a later 15 s stre
     last = engagement.Update(input);
   CHECK(last.stop == std::optional<StopReason>(StopReason::Missing));
 }
+
+TEST("combat: animation action helpers match verified FNV draw and reload action ids") {
+  CHECK(IsDrawingAction(AnimAction::kEquipWeapon));
+  CHECK(IsDrawingAction(AnimAction::kUnequipWeapon));
+  CHECK(!IsDrawingAction(AnimAction::kNone));
+  CHECK(!IsDrawingAction(AnimAction::kReload));
+
+  CHECK(IsReloadingAction(AnimAction::kReload));
+  CHECK(IsReloadingAction(AnimAction::kReloadLoopStart));
+  CHECK(IsReloadingAction(AnimAction::kReloadLoopEnd));
+  CHECK(IsReloadingAction(AnimAction::kReloadLoop));
+  CHECK(!IsReloadingAction(AnimAction::kNone));
+  CHECK(!IsReloadingAction(AnimAction::kEquipWeapon));
+}
+
+TEST("combat engagement: holstered draw animation does not fire or short-change a non-actor burst") {
+  Engagement engagement;
+  engagement.Begin(false);
+  auto input = ReadyRanged();
+  input.weaponDrawn = false;
+  input.clip = 5;
+
+  // Frame 0: holstered -> taps ready weapon, does not fire.
+  auto output = engagement.Update(input);
+  CHECK(output.tapReadyWeapon && !output.fire && !output.stop);
+
+  // Draw animation runs for 1.0 s; mid-draw the engine flips isWeaponOut=true while EquipWeapon is still playing.
+  input.weaponDrawing = true;
+  for (int frame = 0; frame < 20; ++frame) {
+    if (frame == 6)
+      input.weaponDrawn = true;
+    output = engagement.Update(input);
+    CHECK(!output.fire && !output.tapReadyWeapon && !output.stop);
+  }
+
+  // Draw finishes: engagement fires all 3 real shots (simulated at 0.75 s bolt-action cadence) and settles.
+  input.weaponDrawing = false;
+  float boltCooldown = 0.0f;
+  int realShots = 0;
+  for (int frame = 0; frame < 200 && engagement.IsActive(); ++frame) {
+    boltCooldown = std::max(0.0f, boltCooldown - input.dt);
+    output = engagement.Update(input);
+    if (output.fire && boltCooldown <= 0.0f) {
+      ++realShots;
+      --input.clip;
+      input.shotsFired = realShots;
+      boltCooldown = 0.75f;
+    }
+  }
+  CHECK_EQ(realShots, 3);
+  CHECK(output.stop == std::optional<StopReason>(StopReason::ObjectFinished));
+}
+
+TEST("combat engagement: mid-burst reload waits until animation completes and continues the burst") {
+  Engagement engagement;
+  engagement.Begin(false);
+  auto input = ReadyRanged();
+  input.clip = 1; // only 1 round in the magazine before reload
+  input.reserve = 20;
+
+  // Fire shot 1 -> clip drops to 0.
+  auto output = engagement.Update(input);
+  CHECK(output.fire);
+  input.clip = 0;
+  input.shotsFired = 1;
+
+  // Reload starts: first clip==0, then halfway through the 2.2 s reload animation clip refills to 5 while
+  // reloading is still true (and loop-reloading weapons refill 1 round at a time while reloading).
+  input.reloading = true;
+  for (int frame = 0; frame < 44; ++frame) { // 2.2 s
+    if (frame == 20) {
+      input.clip = 5;
+      input.reserve = 15;
+    }
+    output = engagement.Update(input);
+    CHECK(!output.fire && !output.tapReload && !output.stop);
+  }
+  CHECK(engagement.IsActive()); // must NOT have stopped after shot 1 during the reload
+
+  // Reload animation finishes: engagement resumes and fires shots 2 and 3.
+  input.reloading = false;
+  float boltCooldown = 0.0f;
+  for (int frame = 0; frame < 200 && engagement.IsActive(); ++frame) {
+    boltCooldown = std::max(0.0f, boltCooldown - input.dt);
+    output = engagement.Update(input);
+    if (output.fire && boltCooldown <= 0.0f) {
+      --input.clip;
+      ++input.shotsFired;
+      boltCooldown = 0.75f;
+    }
+  }
+  CHECK_EQ(input.shotsFired, 3);
+  CHECK(output.stop == std::optional<StopReason>(StopReason::ObjectFinished));
+}
+
+TEST("combat engagement: active reload suppresses unknown-reserve timeout and last-mag OutOfAmmo") {
+  Engagement engagement;
+  engagement.Begin(true);
+  auto input = ReadyRanged();
+  input.clip = 0;
+  input.reserve = 0; // last-mag HUD transition while reload animation is actively running
+  input.reloading = true;
+  for (int frame = 0; frame < 80; ++frame) { // 4 s reload
+    const auto output = engagement.Update(input);
+    CHECK(!output.stop && !output.fire && !output.tapReload);
+  }
+  input.reserve = -1;                         // unreadable HUD reserve during a long loop reload
+  for (int frame = 0; frame < 160; ++frame) { // 8 s (> 6 s unknown-reserve limit)
+    const auto output = engagement.Update(input);
+    CHECK(!output.stop && !output.fire && !output.tapReload);
+  }
+  CHECK(engagement.IsActive());
+}
+
+TEST("combat engagement: non-actor burst waits for final shot impact settle and avoids false OutOfAmmo on last round") {
+  // Final (3rd) shot empties the player's last round and knocks the bottle over 0.25 s later.
+  Engagement engagement;
+  engagement.Begin(false);
+  auto input = ReadyRanged();
+  input.clip = 0;
+  input.reserve = 0;
+  input.shotsFired = 3;
+  input.inFlightShots = 1;
+
+  // Holds fire=false while settling (does not stop as OutOfAmmo).
+  for (int frame = 0; frame < 4; ++frame) {
+    const auto output = engagement.Update(input);
+    CHECK(!output.fire && !output.stop);
+  }
+  // Bottle reacts to shot 3 -> finishes immediately as ObjectFinished.
+  input.objectReacted = true;
+  const auto finished = engagement.Update(input);
+  CHECK(finished.stop == std::optional<StopReason>(StopReason::ObjectFinished));
+}

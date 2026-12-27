@@ -29,6 +29,7 @@
 #include "utils/WorldUtils.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -104,6 +105,9 @@ struct WeaponState {
   bool automatic = false;
   bool usesAmmo = false;
   bool drawn = false;
+  bool drawing = false;
+  bool reloading = false;
+  int16_t animAction = Combat::AnimAction::kNone;
   int clip = -1;
   int reserve = -1;
   int ammoUse = 1;
@@ -317,11 +321,23 @@ MiddleHighProcess *HighProcessOf(Actor *actor) {
   return process && process->processLevel <= 1 ? static_cast<MiddleHighProcess *>(process) : nullptr;
 }
 
+HighProcess *FullHighProcessOf(Actor *actor) {
+  auto *process = actor ? actor->baseProcess : nullptr;
+  return process && process->processLevel == 0 ? static_cast<HighProcess *>(process) : nullptr;
+}
+
 WeaponState ReadWeapon(PlayerCharacter *player) {
+  static_assert(offsetof(HighProcess, currentAction) == 0x2EC,
+                "HighProcess::currentAction offset drifted from FNV 1.4.0.525");
   WeaponState state;
   TESObjectWEAP *weapon = player->GetEquippedWeapon();
   auto *process = HighProcessOf(player);
   state.drawn = process && process->isWeaponOut;
+  if (auto *high = FullHighProcessOf(player)) {
+    state.animAction = high->currentAction;
+    state.drawing = Combat::IsDrawingAction(high->currentAction);
+    state.reloading = Combat::IsReloadingAction(high->currentAction);
+  }
   if (!weapon) {
     state.name = "Fists";
     return state;
@@ -460,6 +476,9 @@ void FinishEngagement(Combat::StopReason reason) {
   std::string message = (reason == Combat::StopReason::ObjectFinished && g_hitFeedback.IsActive())
                             ? g_hitFeedback.DescribeObjectFinish(objectRemoved, objectKnockedOutOfView)
                             : Combat::DescribeStop(reason, g_target.name, g_seekSight);
+  if (reason == Combat::StopReason::OutOfAmmo && !g_target.isActor && g_hitFeedback.IsActive() &&
+      g_hitFeedback.ObjectReacted())
+    message += " Your shots before running out did hit it.";
   if (reason == Combat::StopReason::Stalled && g_engagement.Blocker()[0])
     message += std::string(" (") + g_engagement.Blocker() + ".)";
   if (reason == Combat::StopReason::Unreachable && !g_approachFailure.empty())
@@ -509,7 +528,7 @@ void DrainOutgoingHits(PlayerCharacter *player, bool active) {
 // Measurements todos 03 / 27 / 56 ask for: where the eye, the target and the aim point are, where the aim point came
 // from, and how far the view still is from it. Twice a second for a free-aim target, once a second for an actor.
 void LogAim(PlayerCharacter *player, TESObjectREFR *target, const NiPoint3 &point, AimUtils::PointSource source,
-            const AimUtils::Error &error, float deltaTime) {
+            const AimUtils::Error &error, const WeaponState &weapon, float deltaTime) {
   g_aimLogTimer -= deltaTime;
   if (g_aimLogTimer > 0.0f)
     return;
@@ -529,7 +548,7 @@ void LogAim(PlayerCharacter *player, TESObjectREFR *target, const NiPoint3 &poin
   _MESSAGE("Aim %s: camera (%.1f %.1f %.1f)%s, %.1f above the feet (z %.1f), player cameraPos field (%.1f %.1f "
            "%.1f)%s; crouching %d scale %.2f; target origin (%.1f %.1f %.1f) scale %.2f; bound %s centre z+%.1f radius "
            "%.1f; aim point z+%.1f from the %s; distance %.1f; yaw %.3f rad, heading error %.4f, pitch %.3f rad, pitch "
-           "error %.4f; crosshair %08X (target %08X), reticle actor on target %d",
+           "error %.4f; crosshair %08X (target %08X), reticle actor on target %d; weapon drawn %d action %d clip %d/%d",
            g_target.name.c_str(), camera.x, camera.y, camera.z, hasCamera ? "" : " UNUSABLE", camera.z - feet.z, feet.z,
            field.x, field.y, field.z, hasField ? "" : " unusable", AimUtils::IsCrouching(player) ? 1 : 0,
            player->GetScale(), origin.x, origin.y, origin.z, target->GetScale(), hasBound ? "used" : "none",
@@ -537,7 +556,8 @@ void LogAim(PlayerCharacter *player, TESObjectREFR *target, const NiPoint3 &poin
            AimLogic::PointSourceName(source), hasCamera ? Distance3D(camera, point) : 0.0f,
            AimUtils::EffectiveYaw(player), error.heading, AimUtils::CameraPitch(), error.pitch,
            crosshair ? crosshair->GetFormID() : 0, target->GetFormID(),
-           player->reticleActor && player->reticleActor == target ? 1 : 0);
+           player->reticleActor && player->reticleActor == target ? 1 : 0, weapon.drawn ? 1 : 0,
+           static_cast<int>(weapon.animAction), weapon.clip, weapon.reserve);
 }
 
 bool AimIsOnTarget(PlayerCharacter *player, TESObjectREFR *target, const AimUtils::Error &error,
@@ -658,7 +678,7 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
     g_lineOfSightTimer = kLineOfSightInterval;
   }
   const AimUtils::Error error = AimUtils::AimAt(player, point, deltaTime);
-  LogAim(player, target, point, pointSource, error, deltaTime);
+  LogAim(player, target, point, pointSource, error, weapon, deltaTime);
 
   input.fightDisabled = (player->pcControlFlags & PlayerCharacter::kControlFlag_Fight) != 0;
   input.lineOfSight = g_lineOfSight;
@@ -672,6 +692,8 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   input.automatic = weapon.automatic;
   input.meleeRange = weapon.meleeRange;
   input.weaponDrawn = weapon.drawn;
+  input.weaponDrawing = weapon.drawing;
+  input.reloading = weapon.reloading;
   input.usesAmmo = weapon.usesAmmo;
   input.clip = weapon.clip;
   input.reserve = weapon.reserve;
@@ -680,6 +702,9 @@ void ProcessEngagement(PlayerCharacter *player, float deltaTime, bool gameplayBl
   input.hitTrackingAvailable = g_hitEventInstalled;
   input.targetHits = g_hitFeedback.TotalHits();
   input.shotsFired = g_hitFeedback.TotalShots();
+  input.inFlightShots = g_hitFeedback.InFlightCount();
+  input.objectReacted = g_hitFeedback.ObjectReacted();
+  input.objectDestroyed = g_hitFeedback.ObjectDestroyed();
 
   const auto output = g_engagement.Update(input);
   SetAttackHeld(output.fire);
