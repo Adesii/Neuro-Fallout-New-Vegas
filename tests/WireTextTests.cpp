@@ -66,8 +66,3 @@ TEST("wire text: the output is always printable ASCII") {
     every.push_back(static_cast<char>(byte));
   CHECK(PrintableAscii(ToAscii(every)));
 }
-
-TEST("wire text: a JSON string body escapes quotes, backslashes and line breaks") {
-  CHECK_EQ(ToJsonStringBody("Pick \"one\"\\two\nthree\tfour"), std::string("Pick \\\"one\\\"\\\\two\\nthree\\tfour"));
-  CHECK_EQ(ToJsonStringBody("\x93hi\x94"), std::string("\\\"hi\\\""));
-}

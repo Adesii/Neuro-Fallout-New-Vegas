@@ -32,7 +32,7 @@ const char *TypeName(JsonSchemaType type) {
   }
 }
 
-// Folded to ASCII first: game names can reach a schema, and the transport cannot carry other bytes (WireText.hpp).
+// Folded to ASCII first: game names are Windows-1252 and folding keeps schema strings consistent with WireText.hpp.
 void AppendString(std::string &output, const std::string &raw) {
   static constexpr char hex[] = "0123456789abcdef";
   const std::string value = WireText::ToAscii(raw, true); // control characters are escaped below

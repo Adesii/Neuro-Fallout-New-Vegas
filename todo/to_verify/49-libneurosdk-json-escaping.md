@@ -1,6 +1,6 @@
 # 49 - Fix JSON string escaping upstream in libneurosdk
 
-Status: open (later; the plugin works around it)
+Status: to verify
 Area: `libs/libneurosdk` submodule (`src/neurosdk.c`), upstream https://github.com/Adesii/libneurosdk
 Source: designer, 2026-11-08, after the "Invalid escape character x" rejection of a container listing
 Related: commit 97d7830 (the plugin-side workaround, `src/Context/WireText.*`), `40-container-open-poke.md`
@@ -61,3 +61,52 @@ none of these can be fixed inside this repo while `libs/libneurosdk` stays read-
 5. **Memory leaks on destroy/reconnect (`neurosdk.c:360-383, 630-648`):**
    `neurosdk_context_destroy` does not free `session_id`, `character_id`, `character_display_name`, or queued
    `pending_messages` strings.
+
+## Result
+
+Implemented in the `Adesii/libneurosdk` fork and integrated into `neuro-FNV`:
+
+### `libs/libneurosdk` (`Adesii/libneurosdk`)
+- `0e1079e`: Added `NeuroSDK_MessageKind_SpeechStarted`, `NeuroSDK_MessageKind_SpeechEnded`, S2C
+  `NeuroSDK_MessageKind_SpeechFinished`, `neurosdk_speech_reply_e` (defaulting to `Maybe = 0`), and
+  `actions_force.silent` (`bool`, default `false`).
+- `0166cea`:
+  - Rewrote `escape_string` to emit valid RFC 8259 escapes (`\b`, `\f`, `\n`, `\r`, `\t`, `\u00XX` for other control
+    bytes and `0x7F`), preserve valid multi-byte UTF-8, and replace invalid UTF-8 bytes with `U+FFFD`.
+  - Escaped `actions/force.query`, `action/result.id`, and `make_array` elements; fixed zero-action `actions/register`
+    buffer sizing and error-path leaks.
+  - Checked binary frames via `(wm->flags & 0x0F) == WEBSOCKET_OP_BINARY` so valid UTF-8 S2C messages are accepted, and
+    stopped zeroing `c->recv.len` so pipelined WebSocket frames are not dropped.
+  - Silently ignored unrecognized S2C commands per `API/SPECIFICATION.md`, cleared `conn_err` on consumption, surfaced
+    mid-send disconnects from `neurosdk_context_send`, and freed session/queued memory on destroy and repeated startup
+    acknowledgements.
+
+### `neuro-FNV`
+- Pointed `.gitmodules` to `https://github.com/Adesii/libneurosdk` and bumped the `libs/libneurosdk` submodule pointer to
+  `0166cea` (`vendor/json.h` unchanged; `SDK_JSON_SHA256` still matches).
+- Removed `WireText::ToJsonStringBody` (`src/Context/WireText.*`, `tests/WireTextTests.cpp`) and dropped the
+  double-escaping workarounds in `src/NeuroSDK.cpp` (`ForceActions` now uses `WireText::ToAscii(rawQuery)` with explicit
+  `.silent = false`; `SendActionResult` passes `id` verbatim). Retained `WireText::ToAscii` for Windows-1252 decoding
+  and `NameSearch` consistency.
+- Updated `NeuroSDK::PollMessages()` so transient non-fatal poll errors log a warning without tearing down a still-open
+  connection, and updated `.claude/skills/neuro-fnv-actions/SKILL.md` and `WireText.hpp` comments.
+
+### Checks run (not in-game verification)
+- `libneurosdk` static Release, shared Release, and Debug ASan/LSan/UBSan loopback runs (zero leaks).
+- `bash tools/test.sh` (host unit tests) and `just debug` (MSVC x86 Debug build of `neuro-fnv.dll`).
+- `bash tools/cloud-setup.sh --check` (ready).
+
+### Unverified / requires manual in-game check
+- Fork commits (`0e1079e` and `0166cea`) must be pushed to `https://github.com/Adesii/libneurosdk` before fresh clones or
+  Cloud setups can fetch the bumped submodule commit.
+- Live runtime interaction with Randy / Neuro server in FNV:
+  1. Open a container containing "Tæles of Chivalrie" (or an item with non-ASCII / quote characters) and confirm the
+     server accepts the listing with no JSON parse error.
+  2. Trigger a forced action whose `query` contains quotes or newlines (e.g., dialogue/message popup/confirm quest) and
+     verify the server parses it cleanly with no double-escaped `\"` or `\\n` visible to Neuro.
+  3. Complete an action and verify `action/result` is matched and accepted (including any action id containing special
+     characters).
+  4. Have the server send a `speech_finished`, an unknown command (e.g., `actions/reregister_all`), or a UTF-8 action
+     payload and confirm `NeuroSDK::PollMessages` stays connected without forcing a reconnect.
+  5. Stop/restart the Neuro server mid-session and confirm mid-send disconnect triggers a clean reset and reconnect with
+     no crash on `neurosdk_context_destroy`.

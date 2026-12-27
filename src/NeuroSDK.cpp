@@ -379,7 +379,7 @@ bool NeuroSDK::SendContext(const char *rawMessage, bool silent, bool allowDuplic
     _WARNING("Cannot send empty context message to NeuroSDK.");
     return false;
   }
-  // Every outgoing string is folded to ASCII: libneurosdk turns other bytes into invalid JSON (WireText.hpp).
+  // Game strings are Windows-1252; fold to ASCII so names stay readable and match NameSearch (WireText.hpp).
   const std::string ascii = WireText::ToAscii(rawMessage);
   const char *message = ascii.c_str();
   auto sdk = &NeuroSDK::GetSingleton();
@@ -472,8 +472,7 @@ bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::st
                             const std::string &rawState, ActionPriority priority, bool ephemeralContext) {
   if (!Actions::Transport::CanForce(names, rawQuery))
     return false;
-  // libneurosdk escapes the state but inserts the query into its JSON as it is, so the query is escaped here.
-  const std::string query = WireText::ToJsonStringBody(rawQuery);
+  const std::string query = WireText::ToAscii(rawQuery);
   const std::string state = WireText::ToAscii(rawState);
   _DMESSAGE("Forcing %zu NeuroSDK action(s): %s", names.size(), query.c_str());
 
@@ -504,7 +503,8 @@ bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::st
                                  .ephemeral_context = ephemeralContext,
                                  .action_names = actionNames.data(),
                                  .action_names_len = static_cast<int>(actionNames.size()),
-                                 .priority = sdkPriority};
+                                 .priority = sdkPriority,
+                                 .silent = false};
   const bool sent = NeuroSDK::GetSingleton().SendSDKMessage(message);
   if (sent)
     NeuroSDK::GetSingleton().statusReminder.NotifyActivity();
@@ -514,15 +514,13 @@ bool NeuroSDK::ForceActions(const std::vector<std::string> &names, const std::st
 bool NeuroSDK::SendActionResult(const std::string &id, bool success, const std::string &rawMessage) {
   if (!Actions::Transport::CanSendResult(id))
     return false;
-  // libneurosdk inserts action_result.id directly into "id":"%s" without escaping (todo 49).
-  const std::string safeId = WireText::ToJsonStringBody(id);
   const std::string resultMessage = WireText::ToAscii(rawMessage);
-  _DMESSAGE("Sending action result (id: %s, success: %s): %s", safeId.c_str(), success ? "true" : "false",
+  _DMESSAGE("Sending action result (id: %s, success: %s): %s", id.c_str(), success ? "true" : "false",
             resultMessage.c_str());
 
   neurosdk_message_t message{};
   message.kind = NeuroSDK_MessageKind_ActionResult;
-  message.value.action_result = {.id = const_cast<char *>(safeId.c_str()),
+  message.value.action_result = {.id = const_cast<char *>(id.c_str()),
                                  .success = success,
                                  .message =
                                      resultMessage.empty() ? DEFAULT_EMPTY : const_cast<char *>(resultMessage.c_str())};
@@ -547,14 +545,10 @@ bool NeuroSDK::PollMessages() {
   int count = 0;
   const auto error = neurosdk_context_poll(&ctx, &messages, &count);
   if (error != NeuroSDK_None) {
-    if (error == NeuroSDK_UnknownCommand || error == NeuroSDK_ReceivedBinary) {
-      _WARNING("NeuroSDK poll failed with sticky submodule error (%s); upstream libneurosdk fix required (todo 49) "
-               "-- forcing reconnect",
-               neurosdk_error_string(error));
-    } else {
-      _WARNING("Failed to poll NeuroSDK context: %s", neurosdk_error_string(error));
-    }
-    return false;
+    _WARNING("Failed to poll NeuroSDK context: %s", neurosdk_error_string(error));
+    if (!neurosdk_context_connected(&ctx) || error == NeuroSDK_Uninitialized || error == NeuroSDK_ConnectionError)
+      return false;
+    return true;
   }
 
   for (int index = 0; index < count; ++index) {
@@ -567,9 +561,8 @@ bool NeuroSDK::PollMessages() {
                              .name = action.name ? action.name : "",
                              .data = action.data ? action.data : ""});
     }
-    // Every polled message is handed back, whatever its kind. The pinned libneurosdk only owns memory for Action
-    // messages and returns NeuroSDK_UnknownCommand for the rest without freeing anything; a library update that
-    // allocates for other kinds is then released without touching this loop.
+    // Every polled message is handed back so libneurosdk frees any heap fields owned by that kind (Action,
+    // SpeechFinished, etc.).
     neurosdk_message_destroy(&message);
   }
   return true;

@@ -61,12 +61,15 @@ Important invariants:
 - Project action names currently enforce lowercase letters and underscores with no leading/trailing underscore.
 
 libneurosdk is intentionally a thin C transport. Do not expand it unless a wire bug cannot be worked around.
-Two such bugs are worked around in `NeuroSDK.cpp`: its `escape_string` writes every byte outside 32..126 (except
-`\n`, `\r`, `\t`) as `\xNN`, which is not JSON, and it inserts the actions/force `query` unescaped. All outgoing
-context, descriptions, force state and results are folded to ASCII with `WireText::ToAscii` (game text is read as
-Windows-1252, valid UTF-8 as UTF-8), the query also goes through `WireText::ToJsonStringBody`, and `JsonSchema`
-folds its strings itself. Do not send text around these paths. The pinned
-submodule serializes `NeuroSDK_MessageKind_ActionResult` as `action/result`; preserve that wire command, not `action:result`.
+The pinned submodule (`Adesii/libneurosdk`, todo 49) now performs RFC 8259 JSON string escaping (including UTF-8 pass-through
+with `U+FFFD` replacement for invalid bytes) on all outgoing string fields (`context`, `actions/register`,
+`actions/unregister`, `actions/force` `state`/`query`/`action_names`, `action/result` `id`/`message`,
+`speech/started`, `speech/ended`), accepts UTF-8 S2C text frames via WebSocket opcodes, silently ignores unknown S2C
+commands, and clears `conn_err` on consumption. Because Fallout: New Vegas game strings are Windows-1252, outgoing
+context, descriptions, force state/query, results, and `JsonSchema` strings still pass through `WireText::ToAscii` so
+game text is decoded cleanly and stays consistent with `NameSearch`. Do not pre-escape JSON strings before passing them
+to `libneurosdk` (that would double-escape them); pass `action/result.id` verbatim. The pinned submodule serializes
+`NeuroSDK_MessageKind_ActionResult` as `action/result`; preserve that wire command, not `action:result`.
 
 ## Official SDK Integration Practices
 

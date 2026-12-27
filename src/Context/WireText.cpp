@@ -183,32 +183,4 @@ std::string ToAscii(std::string_view text, bool keepControls) {
   return out;
 }
 
-std::string ToJsonStringBody(std::string_view text) {
-  const std::string ascii = ToAscii(text);
-  std::string out;
-  out.reserve(ascii.size() + 8);
-  for (const char c : ascii) {
-    switch (c) {
-    case '"':
-      out += "\\\"";
-      break;
-    case '\\':
-      out += "\\\\";
-      break;
-    case '\n':
-      out += "\\n";
-      break;
-    case '\r':
-      out += "\\r";
-      break;
-    case '\t':
-      out += "\\t";
-      break;
-    default:
-      out.push_back(c);
-    }
-  }
-  return out;
-}
-
 } // namespace WireText
