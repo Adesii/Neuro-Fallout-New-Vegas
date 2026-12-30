@@ -10,7 +10,7 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
 
 ## Before you launch (1 min)
 
-- [ ] **Push `libneurosdk` fork commits** (`0e1079e`, `0166cea` to `Adesii/libneurosdk`) if not already pushed, so fresh clones / Cloud stay in sync. `[#49]`
+- [ ] **Push `libneurosdk` fork commits** (`0e1079e`, `0166cea`, `1c547e0` to `Adesii/libneurosdk`) if not already pushed, so fresh clones / Cloud stay in sync. `[#49]`
 - [ ] Pick a save with **2+ active quests** (ideally including a main-story quest plus a side or DLC quest), a nearby container, and enemies nearby (Goodsprings + a Primm save works great).
 
 ---
@@ -18,23 +18,23 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
 ## Pass 1 — Quests & Context (~5 min)
 *Verifies: **04, 41, 50, 51, 52** (`#49` JSON escaping already verified 2026-12-30).*
 
-1. [ ] **Run `query_quests`** with 2+ active quests (ideally main + side/DLC):
+1. [x] **Run `query_quests`** with 2+ active quests (ideally main + side/DLC):
    - Main story quest appears **first** tagged `"main story"`, side quests `"side quest"`, DLC `"DLC: <name>"` interleaved by priority; grouped under `### <quest>` headings with consecutive IDs `1..n`. `[#04]`
    - Top line names the selected quest/objective and route state, and the selected quest/entry carries `(selected)`. Markerless objectives (if any) appear without an ID. `[#41, #04]`
    - Quick log check: `Quest ... editor=` and `plugin=` lines show real Editor IDs and `FalloutNV.esm` / DLC filenames (confirms `TESQuest::editorName` and `TESDataHandler::pFileArray`). `[#04]`
-2. [ ] **Follow Quest A (`do_current_quest`)**:
+2. [x] **Follow Quest A (`do_current_quest`)**:
    - A silent `## Quest overview: <Name>` arrives **once** before Walker's start message. `[#52]`
    - Calling `query_quests` while walking says `do_current_quest` is following it. `[#41]`
-3. [ ] **Course-change confirmation — decline (`select_quest` Quest B while Quest A walks)**:
+3. [ ] **Course-change confirmation — decline (`select_quest` Quest B while Quest A walks)**: *(verified while stopped + `"no"`; still re-check while actively walking and confirm Gary accepts `actions/force` cleanly)*
    - Forced `confirm_quest_change` opens naming both quests & overviews while Quest A keeps walking. `[#51]`
    - Answer **No** -> Quest A continues unchanged. `[#51]`
 4. [ ] **Route interrupt (`move_to_object` or `explore` while Quest A walks)**:
    - She walks to the new target and **stays there** (does not turn back onto Quest A). `[#50]`
    - `query_quests` shows Quest A still selected, but route **not** running. `[#41, #50]`
-5. [ ] **Course-change confirmation — accept + overview dedupe**:
+5. [ ] **Course-change confirmation — accept + overview dedupe**: *(confirmed `confirm_quest_change` still triggers after Quest A stops; still test `"yes"` + `do_current_quest` dedupe)*
    - Call `select_quest` Quest B again -> confirmation **still** triggers (because previously followed Quest A is still active). Answer **Yes**. `[#51]`
    - Call `do_current_quest` on Quest B -> **no duplicate** `## Quest overview` (already shown in confirmation). Stop and re-follow Quest B -> still no duplicate. `[#52]`
-6. [ ] **Menu interruption on pending confirmation**:
+6. [x] **Menu interruption on pending confirmation**:
    - Trigger `confirm_quest_change` once more and open a menu (e.g., Pip-Boy or dialogue) before answering -> confirmation cancels cleanly as No and the menu's actions/force work normally. `[#51]`
 
 ---
@@ -47,10 +47,10 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
    - One non-silent state-first `## Container opened` message arrives (no redundant 1 s post-action poke right after; Neuro doesn't try world movement). `[#40]`
    - Idle 6-10 s inside the container -> **container-specific** idle poke fires naming the container, and **no** `## Status` reminder fires. `[#40, #06]`
    - Close with `close_container` -> exits cleanly with no poke spam. `[#40]`
-2. [ ] **Pip-Boy & Stub menu openings/pokes**:
+2. [ ] **Pip-Boy & Stub menu openings/pokes**: *(verified `open_inventory` state-first notice + 7 s Pip-Boy idle poke without `## Status`; re-verify `close_pipboy` with `ClosePipboySafe`, plus Stats/Data tab & stubbed menu)*
    - Open Pip-Boy (`open_inventory`) -> non-silent state-first `## Pip-Boy inventory opened`, Pip-Boy idle poke after 6-10 s (no `## Status`). Switch manually to Stats/Data tab -> non-silent tab notice. `[#40, #06]`
    - Open any stubbed menu (e.g., Barter or Sleep/Wait) -> non-silent state-first notice (no action names in text), idle poke if left open, `close_*` exits cleanly. `[#40]`
-3. [ ] **Busy/forced `StatusReminder` check**:
+3. [x] **Busy/forced `StatusReminder` check**:
    - Wait > 7 s on a **forced** screen (dialogue choices or a forced `MessageMenu` popup) or during a > 7 s walk/load -> silent `## Status` reminder fires at ~7 s and repeats at ~10 s; never fires in plain idle gameplay. `[#06]`
 4. [ ] **Remaining Walker interaction checks (2026-11-07 follow-up)**:
    - `interact_with_object` on an off-centre object (e.g., Goodsprings mailbox from an awkward side angle) -> interacts within ~1-5 s (never hangs forever). `[#26]`
