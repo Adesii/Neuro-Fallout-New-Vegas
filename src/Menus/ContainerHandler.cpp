@@ -335,14 +335,15 @@ void FailClose(const std::string &reason) {
   NeuroSDK::SendContext(("## Container\n" + reason + " The container is still open.").c_str(), false);
 }
 
-// The Exit button is the native control behind the keyboard E shortcut (container_menu.xml, CM_ExitButton).
+// The Exit button is the native control behind the keyboard E shortcut (container_menu.xml, CM_ExitButton, id 11).
 constexpr const char *kExitControl = "NOGLOW_BRANCH/CM_ButtonRect/CM_ExitButton";
+constexpr int kExitControlId = 11;
 
 void AdvanceClose() {
   if (!g_close)
     return;
   // A popup over the container owns the controls: neither click Exit underneath it nor count the wait as a failure.
-  switch (AdvanceNativeClose(*g_close, g_owner, kExitControl, IsActive())) {
+  switch (AdvanceNativeClose(*g_close, g_owner, kExitControl, IsActive(), kExitControlId)) {
   case CloseStep::TimedOut:
     FailClose("The container did not close.");
     break;

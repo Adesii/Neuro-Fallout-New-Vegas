@@ -25,35 +25,37 @@ struct Entry {
   unsigned menuId;
   const char *action;
   const char *title;
-  // Native exit control, relative to the menu root. Paths follow the private menu XML (extracts/menus) and the
-  // names of each menu's Exit/Cancel/Done button; none of them has been clicked in game yet.
+  // Native exit control, relative to the menu root, and its XML <id> trait (used by Menu::HandleClick).
+  // Paths and IDs come from the private menu XML (extracts/menus); Tutorial id=3 is also verified against
+  // FalloutNV.exe 1.4.0.525 TutorialMenu::HandleClick (0x007E8DB0). None of the others has been clicked in game yet.
   const char *exitControl;
+  int exitControlId;
 };
 
 // Menus left out on purpose: LevelUp (must be completed, not skipped), Hacking, Computers, Surgery and Caravan (their
 // exits are handled in code, with no XML control), BlackJack (its exit button doubles as Stay) and Dialog, which has a
 // real handler.
 constexpr std::array kEntries = {
-    Entry{Interface::Barter, "close_barter", "barter", "NOGLOW_BRANCH/BM_ButtonRect/BM_ButtonB"},
+    Entry{Interface::Barter, "close_barter", "barter", "NOGLOW_BRANCH/BM_ButtonRect/BM_ButtonB", 19},
     Entry{Interface::LockPick, "close_lockpick", "lockpicking",
-          "NOGLOW_BRANCH/LPM_MainRect/LPM_ButtonRect/LPM_ExitButton"},
+          "NOGLOW_BRANCH/LPM_MainRect/LPM_ButtonRect/LPM_ExitButton", 10},
     Entry{Interface::VendorRepair, "close_repair_services", "repair services",
-          "NOGLOW_BRANCH/RSM_MainRect/RSM_ButtonRect/RSM_DoneButton"},
+          "NOGLOW_BRANCH/RSM_MainRect/RSM_ButtonRect/RSM_DoneButton", 15},
     Entry{Interface::PipboyRepair, "close_repair", "item repair",
-          "GLOW_BRANCH/RM_MainRect/RM_ButtonRect/RM_CancelButton"},
+          "GLOW_BRANCH/RM_MainRect/RM_ButtonRect/RM_CancelButton", 12},
     Entry{Interface::ItemModMenu, "close_item_mod", "weapon modification",
-          "GLOW_BRANCH/IMM_MainRect/IMM_ButtonRect/IMM_CancelButton"},
-    Entry{Interface::Recipe, "close_recipe", "crafting recipe", "NOGLOW_BRANCH/RM_ButtonRect/RM_ButtonB"},
-    Entry{Interface::SleepWait, "close_sleep_wait", "sleep and wait", "NOGLOW_BRANCH/SWM_MainRect/SWM_CancelButton"},
+          "GLOW_BRANCH/IMM_MainRect/IMM_ButtonRect/IMM_CancelButton", 12},
+    Entry{Interface::Recipe, "close_recipe", "crafting recipe", "NOGLOW_BRANCH/RM_ButtonRect/RM_ButtonB", 8},
+    Entry{Interface::SleepWait, "close_sleep_wait", "sleep and wait", "NOGLOW_BRANCH/SWM_MainRect/SWM_CancelButton", 5},
     Entry{Interface::SlotMachine, "close_slot_machine", "slot machine",
-          "NOGLOW_BRANCH/SMM_MainRect/SMM_ButtonRect/SMM_ExitButton"},
-    Entry{Interface::Roulette, "close_roulette", "roulette",
-          "NOGLOW_BRANCH/ROM_MainRect/ROM_ButtonRect/ROM_ExitButton"},
+          "NOGLOW_BRANCH/SMM_MainRect/SMM_ButtonRect/SMM_ExitButton", 8},
+    Entry{Interface::Roulette, "close_roulette", "roulette", "NOGLOW_BRANCH/ROM_MainRect/ROM_ButtonRect/ROM_ExitButton",
+          8},
     Entry{Interface::CompanionWheel, "close_companion_wheel", "companion wheel",
-          "NOGLOW_BRANCH/CWM_MainRect/CWM_Button_Exit"},
+          "NOGLOW_BRANCH/CWM_MainRect/CWM_Button_Exit", 11},
     Entry{Interface::Tutorial, "close_tutorial", "tutorial",
-          "NOGLOW_BRANCH/TM_Background/TM_depth_rect/TM_close_button"},
-    Entry{Interface::BookMenu, "close_book", "book", "book_background/book_exit"},
+          "NOGLOW_BRANCH/TM_Background/TM_depth_rect/TM_close_button", 3},
+    Entry{Interface::BookMenu, "close_book", "book", "book_background/book_exit", 31},
 };
 
 std::array<std::unique_ptr<Actions::PersistentActionSet>, kEntries.size()> g_sets;
@@ -91,13 +93,18 @@ void UnregisterAll(bool connectionLost = false) {
 }
 
 const Entry *FindOpenEntry() {
+  // Prefer the top menu when one stubbed menu opens over another (for example, a first-time Tutorial popup appearing on
+  // top of LockPick, Barter, Recipe, Repair, ItemMod, or CompanionWheel).
+  if (const Entry *top = FindEntry(Interface::GetTopMenuID());
+      top && ::Menu::IsMenuVisible(static_cast<Interface::Menus>(top->menuId)))
+    return top;
   for (const auto &entry : kEntries)
     if (::Menu::IsMenuVisible(static_cast<Interface::Menus>(entry.menuId)))
       return &entry;
   return nullptr;
 }
 
-::Menu *MenuOf(const Entry &entry) { return InterfaceManager::GetMenuByType(entry.menuId); }
+::Menu *MenuOf(const Entry &entry) { return UIUtils::GetMenuByType(entry.menuId); }
 
 void FailClose(const Entry &entry, const std::string &reason) {
   _WARNING("Closing the %s menu failed: %s", entry.title, reason.c_str());
@@ -110,7 +117,7 @@ void FailClose(const Entry &entry, const std::string &reason) {
 void AdvanceClose(const Entry &entry) {
   if (!g_close)
     return;
-  switch (AdvanceNativeClose(*g_close, MenuOf(entry), entry.exitControl, g_actionable)) {
+  switch (AdvanceNativeClose(*g_close, MenuOf(entry), entry.exitControl, g_actionable, entry.exitControlId)) {
   case CloseStep::TimedOut:
     FailClose(entry, "The menu did not close.");
     break;

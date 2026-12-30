@@ -16,6 +16,7 @@ add_executable(neuro_fnv_tests
     ActionDataTests.cpp
     JsonSchemaTests.cpp
     InventoryTests.cpp
+    ControlPathTests.cpp
     ScopedStateTests.cpp
     PopupPolicyTests.cpp
     CombatTests.cpp
@@ -81,6 +82,7 @@ add_executable(neuro_fnv_tests
     "${REPO}/src/Menus/PopupPolicy.cpp"
     "${REPO}/src/Menus/SpeakerMatch.cpp"
     "${REPO}/src/Menus/SubtitleTracker.cpp"
+    "${REPO}/src/utils/ControlPath.cpp"
     "${REPO}/src/utils/ScopedState.cpp"
     "${REPO}/src/utils/PulseQueue.cpp"
 )

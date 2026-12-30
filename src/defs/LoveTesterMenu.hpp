@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GameUI.h"
+#include "utils/UIUtils.hpp"
 #include <cstddef>
 
 // Field offsets and singleton provenance:
@@ -20,7 +21,7 @@ static_assert(offsetof(Data, selectedSpecial) == 0x4C);
 static_assert(offsetof(Data, totalPoints) == 0x58);
 
 inline Menu *GetMenu() { return *reinterpret_cast<Menu **>(0x11DA2C8); }
-inline Menu *GetMenuByType() { return InterfaceManager::GetMenuByType(Interface::LoveTester); }
+inline Menu *GetMenuByType() { return UIUtils::GetMenuByType(Interface::LoveTester); }
 inline Data *GetData() { return reinterpret_cast<Data *>(GetMenu()); }
 
 } // namespace LoveTester

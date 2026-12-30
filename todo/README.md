@@ -41,11 +41,10 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 61 | [Rethink auto-interacting with targets when following quests](61-quest-following-target-interaction.md) | Quests / Walker |
 | 62 | [Pip-Boy Stats and Data tabs (status, notes, radio, map)](62-pipboy-stats-and-data-tabs.md) | Menus |
 | 63 | [Automated in-game test harness via Gary MCP for to_verify scenarios](63-in-game-automated-test-harness.md) | Tooling / Testing |
-| 64 | [Fix TutorialMenu closing (`close_tutorial` fails to find/use exit control)](64-fix-tutorial-menu-closing.md) | Menus (bug) |
 
 ## To verify (implemented, waiting for an in-game test)
 
-See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md) (5 short passes covering all 20 items below).
+See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md) (5 short passes covering all 21 items below).
 
 | # | Task | Area |
 | - | ---- | ---- |
@@ -69,6 +68,7 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 55 | [attack can walk toward a target that is not in view](to_verify/55-attack-approach-for-line-of-sight.md) (`approach` parameter, off unless asked for) | Combat |
 | 56 | [Shoot actors in the chest, not at a guessed height](to_verify/56-aim-at-the-chest.md) (the torso node from the game's body part data; the 70 / 35 heights are gone) | Aim / Combat |
 | 57 | [Fix hit feedback while attacking (hits and misses)](to_verify/57-attack-hit-feedback.md) (outgoing `OnHit` + shot/flight tracking in `src/Combat/HitFeedback.*`, `StopReason::Missing`, zero-damage distinction, bystander callouts) | Combat |
+| 64 | [Fix TutorialMenu closing (`close_tutorial` fails to find/use exit control)](to_verify/64-fix-tutorial-menu-closing.md) (`UIUtils::GetMenuByType` fixing upstream JG `0xA09030` `TileMenu*`/`Menu*` bug across all 12 stubbed menus + `LoveTester`, top-menu priority in `StubMenuHandler`, and `UIUtils::FindControl` path/name/ID fallback + diagnostics) | Menus (bug) |
 
 ## Archive
 

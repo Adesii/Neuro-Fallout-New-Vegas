@@ -1,6 +1,6 @@
 # Combined In-Game Verification Checklist (`to_verify`)
 
-A single, deduplicated playtest guide covering all 20 tasks currently in `todo/to_verify/` (`04, 06, 25, 26, 29, 32, 34, 40, 41, 42, 43, 48, 49, 50, 51, 52, 54, 55, 56, 57`) in **5 short passes (~30 minutes total)** instead of running each task's checklist separately.
+A single, deduplicated playtest guide covering all 21 tasks currently in `todo/to_verify/` (`04, 06, 25, 26, 29, 32, 34, 40, 41, 42, 43, 48, 49, 50, 51, 52, 54, 55, 56, 57, 64`) in **5 short passes (~30 minutes total)** instead of running each task's checklist separately.
 
 - Each step lists the todo numbers it verifies in `[#...]` brackets.
 - Skip redundant permutations: if a scenario behaves cleanly once, move on.
@@ -48,9 +48,9 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
    - One non-silent state-first `## Container opened` message arrives (no redundant 1 s post-action poke right after; Neuro doesn't try world movement). `[#40]`
    - Idle 6-10 s inside the container -> **container-specific** idle poke fires naming the container, and **no** `## Status` reminder fires. `[#40, #06]`
    - Close with `close_container` -> exits cleanly with no poke spam. `[#40]`
-2. [ ] **Pip-Boy & Stub menu openings/pokes**: *(verified 2026-12-30: `open_inventory` state-first notice, ~8.6 s Pip-Boy idle poke without `## Status`, `close_pipboy` passed twice cleanly with `ClosePipboySafe` / Stewie Tweaks + zero `/RTCs` failure, and `Tutorial menu` opening notice was state-first; **FAILED:** `close_tutorial` could not find/use its exit control on both the VATS and Ammunition tutorial popups — required manual keyboard dismissal; tracked in [todo/64-fix-tutorial-menu-closing.md](../64-fix-tutorial-menu-closing.md))*
+2. [ ] **Pip-Boy & Stub menu openings/pokes**: *(verified 2026-12-30: `open_inventory` state-first notice, ~8.6 s Pip-Boy idle poke without `## Status`, `close_pipboy` passed twice cleanly with `ClosePipboySafe` / Stewie Tweaks + zero `/RTCs` failure, and `Tutorial menu` opening notice was state-first; **FAILED:** `close_tutorial` could not find/use its exit control on both the VATS and Ammunition tutorial popups — required manual keyboard dismissal; fix now in [64-fix-tutorial-menu-closing.md](64-fix-tutorial-menu-closing.md))*
    - *(Manual)* Switch manually to Pip-Boy **Stats/Data** tab -> verify non-silent tab notice. `[#40]`
-   - *(Next Gary session — after fixing `#64`)* Re-test `close_tutorial`, and test another stubbed menu (e.g., Barter or Sleep/Wait) for non-silent state-first notice, idle poke if left open, and `close_*` clean exit. `[#40]`
+   - *(Next Gary session)* Re-test `close_tutorial` on VATS + Ammunition tutorials, and test another stubbed menu (e.g., Barter or Sleep/Wait, plus a tutorial opening over a stubbed menu) for non-silent state-first notice, idle poke if left open, and `close_*` clean exit. `[#40, #64]`
 3. [x] **Busy/forced `StatusReminder` check**: *(also re-confirmed ~7 s silent `## Status` during walk to Mailbox on 2026-12-30)*
    - Wait > 7 s on a **forced** screen (dialogue choices or a forced `MessageMenu` popup) or during a > 7 s walk/load -> silent `## Status` reminder fires at ~7 s and repeats at ~10 s; never fires in plain idle gameplay. `[#06]`
 4. [ ] **Remaining Walker interaction checks (2026-11-07 follow-up)**: *(Goodsprings `Mailbox` off-centre `interact_with_object` verified 2026-12-30 via Gary — interacted in <1 s after arrival)*
@@ -167,3 +167,4 @@ Once a pass succeeds, you can move the corresponding tasks from `todo/to_verify/
 | `55` | `attack` `approach: true` for LOS | Pass 3 (step 3) |
 | `56` | Shoot actors in the chest (torso node) | Pass 3 (step 2) |
 | `57` | Attack hit/miss feedback & draw/reload gating | Pass 3 (steps 1-2) |
+| `64` | Fix `TutorialMenu` & stubbed menu closing (`UIUtils::GetMenuByType`, `FindControl`) | Pass 2 (step 2) |

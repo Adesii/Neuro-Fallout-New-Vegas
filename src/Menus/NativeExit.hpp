@@ -23,8 +23,9 @@ enum class CloseStep {
 };
 
 // One frame of the close. `actionable` is whether the menu owns the controls (it is on top); while it is not, neither
-// the clock runs nor Exit is clicked underneath a popup. `exitControl` is the control's path from the menu root.
+// the clock runs nor Exit is clicked underneath a popup. `exitControl` is the control's vanilla path from the menu
+// root; when `exitControlId >= 0`, FindControl falls back to descendant name / kTileValue_id search for modded UIs.
 CloseStep AdvanceNativeClose(CloseRequest &request, ::Menu *menu, const char *exitControl, bool actionable,
-                             Pacing::Clock::time_point now = Pacing::Clock::now());
+                             int exitControlId = -1, Pacing::Clock::time_point now = Pacing::Clock::now());
 
 } // namespace Menus
