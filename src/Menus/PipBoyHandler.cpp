@@ -48,6 +48,25 @@ void StopTransition(const char *reason) {
   g_transition.reset();
 }
 
+// Stewie Tweaks (nvse_stewie_tweaks.dll) hooks InterfaceManager::ClosePipboy's epilogue (0x70F6D3) and replaces
+// `ret 4` with `ret`, leaking the 4-byte callback argument on ESP. Vanilla callers hide this via EBP frame teardown,
+// while Debug `/RTCs` trips `__RTC_CheckEsp` inside `ThisCall`. Saving and restoring ESP around the call absorbs the
+// 4-byte skew in both Debug and Release builds while letting Stewie's hook run normally.
+void ClosePipboySafe(InterfaceManager *manager) {
+#if defined(_MSC_VER) && defined(_M_IX86)
+  __asm {
+    mov esi, esp
+    push 0
+    mov ecx, manager
+    mov eax, 0x70F690
+    call eax
+    mov esp, esi
+  }
+#else
+  manager->ClosePipboy(nullptr);
+#endif
+}
+
 void AdvanceTransition() {
   if (!g_transition)
     return;
@@ -78,7 +97,7 @@ void AdvanceTransition() {
       return;
     if (!ready)
       return; // Popups retain their own controls; never close through them.
-    manager->ClosePipboy(nullptr);
+    ClosePipboySafe(manager);
   } else {
     if (transition.activated) {
       transition.observedOpening |= !closed;
