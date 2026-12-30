@@ -1,7 +1,7 @@
-# 63 - In-game AI-guided automated test harness for to_verify scenarios (experiment)
+# 63 - Automated in-game test harness via Gary MCP for to_verify scenarios
 
 Status: open
-Area: Tooling / Testing (`src/Debug/`, `src/NeuroSDK.cpp`, optional integration with `53-custom-quests.md`)
+Area: Tooling / Testing (`tools/playtest/` Python runner via Gary MCP + `neuro-fnv.log`, minimal opt-in C++ telemetry/fixtures in `src/Debug/` only where needed, optional `53-custom-quests.md`)
 Source: designer, 2026-12-30
 Related: `53-custom-quests.md`, `to_verify/checklist.md`, `to_verify/43-walker-debug-path-overlay.md`
 
@@ -10,92 +10,122 @@ Verifying `todo/to_verify/` items in Fallout: New Vegas is currently slow and te
 - Either the designer loads an autosave and waits for the live AI to randomly stumble into the scenario being tested,
 - Or the designer has to manually steer the game, open menus, and force the AI into each situation by hand.
 
-Because there are ~20+ features in `to_verify/` spanning quests, navigation/detours, containers, menus, combat, and
-exploration, manual playtesting becomes the main bottleneck for validating changes and archiving completed todos.
+Because there are ~20+ features in `to_verify/` (and ~20+ more open todos) spanning quests, navigation/detours,
+containers, menus, combat, and exploration, manual playtesting becomes the main bottleneck for validating changes,
+catching regressions, and archiving completed todos.
 
-## Idea (experiment)
-Build an opt-in **in-game tester / scenario harness** (driven by a console command and/or small test-script runner)
-that actively guides the AI model into specific `to_verify` test scenarios and automatically checks what happened:
+## Decisions (designer, 2026-12-30)
+1. **Architecture — Hybrid (Python external runner + minimal opt-in C++ only when needed):**
+   - Build the test runner in **Python** on the host, driving **Gary's local HTTP MCP server**
+     (`POST http://127.0.0.1:8000/mcp`) and tailing `neuro-fnv.log` (which already flushes per write with `_SH_DENYWR`).
+   - Do **not** put scenario orchestration, periodic prompt injection, or LLM HTTP calls inside `neuro-fnv.dll`.
+     Injecting prompts through `NeuroSDK::SendContext` resets `IdlePoker` and `StatusReminder`
+     (`src/NeuroSDK.cpp`) and hits `ContextGate` dedupe, which would taint `#06` and `#40`; injecting goals via Gary's
+     `add_context` (`ui/context/input`) goes straight to Gary's LLM as a human-user instruction without touching plugin
+     timers, and Gary's MCP also exposes `get_diagnostics`, `send_action`, `send_raw_message`, `disconnect_game`,
+     `clear_context`, `get_context`, and cursor-based `wait_for_events`.
+   - **Prefer improving real Neuro context over adding C++ test plumbing:** Before adding any C++ debug hook for a
+     test, check whether the missing information should actually be sent as normal context to Neuro/Gary anyway. Keep
+     opt-in C++ additions (`src/Debug/`) strictly to things that cannot/should not be inferred from Neuro context (e.g.,
+     easier structured parsing of internal state like `DIHookControl` held keys, or optional fixture setup / custom
+     quests once todo 53 exists).
+2. **Phase 0 — Agent-driven MCP pilot first (zero-code validation):**
+   - Before building the Python runner, test the workflow directly by connecting a coding agent (using a cheap, fast
+     model such as Gemini Helium) to Gary's MCP server (`http://127.0.0.1:8000/mcp`) with `todo/to_verify/checklist.md`
+     and `neuro-fnv.log` to drive the passes, verify what context/logs are sufficient, and see how well an agent can
+     judge both mechanics and subjective prompt/context quality.
+3. **Two test modes + optional advisory 2nd AI reviewer:**
+   - **Deterministic (Tony) mode:** Use Gary's `set_paused(true)` + `send_action` / `send_raw_message` /
+     `disconnect_game` + `wait_for_events` + `get_diagnostics` + `neuro-fnv.log` assertions for fast, reproducible
+     mechanical/protocol checks.
+   - **Live-LLM mode:** Use `clear_context` + `set_paused(false)` + `add_context` to test real prompt comprehension,
+     action discoverability, and end-to-end tool usage without contaminating plugin timers.
+   - **Optional 2nd AI reviewer (`llama.cpp`):** For subjective/open-ended checks (e.g. whether Neuro got confused,
+     looped, or genuinely completed a goal), pause Gary (`set_paused(true)` — avoiding KV-cache thrashing / VRAM
+     contention on a single `llama-server`), send Gary's `get_context` + scenario events + filtered `neuro-fnv.log`
+     lines to `llama.cpp` (`/v1/chat/completions`) with a strict JSON schema verdict. Treat it as **advisory only**; it
+     must never override a deterministic code `FAIL`.
+4. **Does not wait for todo 53:** Start without custom quests (`53-custom-quests.md`); custom-quest scenarios can plug
+   in later once todo 53 exists.
+5. **Future agent workflow (`CLAUDE.md` / `AGENTS.md`):** Once the Python harness is proven and stable, update the
+   project's agent instructions so that moving a todo to `todo/to_verify/` also includes adding/updating a Gary-MCP test
+   case for it wherever practical.
 
-1. **Scenario setup & periodic context injection:**
-   - Start a named test scenario (e.g., via an opt-in plugin console command such as `NTest <scenario>` / `NTest stop`
-     registered after `NWalkerMap` so existing opcodes stay unchanged, or an external runner driving `NSendContext` /
-     the WebSocket).
-   - Periodically inject a clear, goal-focused context prompt (e.g., every ~10 s, suppressed while busy/executing so it
-     doesn't fight menus or spam) telling the AI what to try (for example: *"Test goal: find a nearby container, open
-     it, loot one item, and close it."*).
-2. **Optional custom-quest guidance for multi-step scenarios (synergy with `todo/53-custom-quests.md`):**
-   - For multi-step tests where a one-off context nudge isn't enough — or where we specifically want to test the AI's
-     exploration, `query_nearby`, `explore`, `select_quest`, and `do_current_quest` tools — pair the scenario with a
-     temporary plugin-defined custom quest (todo 53) that gives the AI a structured objective (and optional target or
-     phantom hint) to pursue across steps.
-   - Example: a *"Find and loot a container"* test scenario registers a temporary custom quest + injects periodic
-     guidance every ~10 s, letting the AI use its real exploration/nearby/interact/container tools from start to finish.
-3. **Automatic outcome verification & reporting:**
-   - Observe real game and plugin events as the scenario runs (actions invoked & their results, menu open/close
-     transitions, inventory count changes, Walker start/arrival/reroute/chain events, combat hits/misses/stops,
-     `StatusReminder` / `IdlePoker` firings, unexpected errors or timeouts).
-   - Evaluate pass/fail assertions automatically with a per-scenario timeout, stop cleanly when passed or failed, and
-     emit a concise summary to the console and `neuro-fnv.log` (or a dedicated report file) showing which steps passed,
-     which failed, and the key log lines.
+## Plan
+### Phase 0 — Zero-code Gary MCP pilot
+- Start Gary with `--start-server` and launch FNV on a save with 2+ quests, a nearby container, and nearby enemies.
+- Connect a cheap coding-agent model (e.g., Gemini Helium) to Gary's MCP (`http://127.0.0.1:8000/mcp`) and run
+  `todo/to_verify/checklist.md` passes against live FNV + `neuro-fnv.log`.
+- Record which checks pass cleanly from Gary MCP + existing logs, which reveal gaps in Neuro's normal context (fix in
+  plugin context instead of test-only hacks), and which genuinely need a small opt-in C++ telemetry/fixture hook.
+
+### Phase 1 — Python runner (`tools/playtest/`)
+- Minimal Python client for Gary's Streamable-HTTP JSON-RPC MCP endpoint (`http://127.0.0.1:8000/mcp`) + live
+  `neuro-fnv.log` tailer (configurable log path for Wine / Mod Organizer 2).
+- Scenario runner with:
+  - Deterministic (`send_action` / `send_raw_message` / `disconnect_game`) and live-LLM (`add_context`) primitives.
+  - Per-scenario timeout, Gary `get_diagnostics` zero-error check, and structured `PASS` / `FAIL (bug)` /
+    `INCONCLUSIVE (AI)` reporting.
+  - Optional `--review` hook calling `llama.cpp` while Gary is paused for structured-JSON subjective transcript review.
+- Unit tests for the runner's pure parsing/assertion/verdict logic (runnable offline without FNV/Gary).
+
+### Phase 2 — Minimal opt-in C++ hooks (only for confirmed gaps)
+- Add small, strictly opt-in `src/Debug/` telemetry or fixture helpers only for gaps confirmed in Phases 0–1 (for
+  example, logging `DIHookControl` held-key state on disconnect/load for `#32`, or fixture helpers for combat/save
+  setup — verifying any xNVSE console/save-load behavior in game rather than assuming it).
+- Keep any non-trivial C++ state logic engine-free with host tests in `tests/`.
+
+### Phase 3 — Workflow integration
+- Document how to author and run scenarios, and update `CLAUDE.md` / `AGENTS.md` / `todo/README.md` so new `to_verify`
+  todos include a Gary-MCP test case where applicable.
 
 ## Candidate starter scenarios (good proofs of concept)
-Pick 1–2 small scenarios first to prove whether AI-guided in-game testing is fast and reliable before scaling up:
-1. **Container & exploration loop (`#40`, `#06`, exploration tools):** Inject guidance (+ optional custom quest) to find
-   a container, open it, loot an item, and close it. Assert: container opened with state-first notice, item transferred,
-   no `StatusReminder` overlap while waiting, `close_container` closed cleanly, no stuck inputs.
-2. **Quest selection, interruption & confirmation (`#04`, `#41`, `#50`, `#51`, `#52`):** Guide the AI to call
-   `query_quests`, start `do_current_quest`, interrupt it with `move_to_object`, and switch quests via `select_quest`.
-   Assert: overview sent once, route stayed interrupted after move, `confirm_quest_change` fired and resolved cleanly.
-3. **Combat / Goodsprings bottles or enemy approach (`#55`, `#56`, `#57`, `#34`):** Guide the AI to attack a nearby
-   target (e.g., bottle or hostile behind cover with `approach: true`). Assert: chest torso node used (for actors),
-   draw/reload gating held, hit/miss feedback fired, clean stop with no held mouse button.
-4. **Navigation / Primm wrecks (`#54`, `#48`, `#25`):** From a known Primm save, guide the AI to follow the quest to
-   Mojave Express. Assert: `Walker map:` chain found without looping, arrived at target (or clean failure if testing a
-   blocked/locked door).
+Pick 1–2 small scenarios first to prove reliability before scaling up:
+1. **Pass 1 — Quests, interruption & confirmation (`#04`, `#41`, `#50`, `#51`, `#52`):** Mostly deterministic via
+   `send_action` (`query_quests`, `do_current_quest`, `select_quest` decline/accept, `move_to_object` interrupt) +
+   `neuro-fnv.log` Editor ID / plugin check.
+2. **Pass 2 — Container & idle poke / status reminder loop (`#40`, `#06`):** Live-LLM guided via Gary `add_context` to
+   find a container, open it, wait 6–10 s (assert container-specific idle poke fires and no `## Status` fires), loot an
+   item, and close with `close_container`; plus deterministic forced-screen > 7 s check for `StatusReminder`.
+3. **Pass 5 — Disconnect / protocol resilience (`#32`, `#49`):** Deterministic via Gary's `disconnect_game` mid-walk and
+   `send_raw_message` (UTF-8 payload, `speech_finished`, `actions/reregister_all`), asserting clean reconnect and zero
+   Gary diagnostics.
+4. **Pass 3 & 4 — Combat & Primm navigation (`#55`, `#56`, `#57`, `#34`, `#54`, `#48`, `#25`):** Against known
+   Goodsprings/Primm saves, asserting torso-node aim logs, `approach` refusal vs walk-around, hit/miss feedback, and
+   `Walker map:` chain completion without looping.
 
 ## Notes
-- **Opt-in debug/test aid only:** Per `CLAUDE.md`, debugging/testing aids are opt-in and must have zero effect on normal
+- **Opt-in debug/test aid only:** Any C++ helper added in Phase 2 must follow `CLAUDE.md` and have zero effect on normal
   play when inactive.
-- **No mocked engine:** This runs inside the real game with the real plugin and real AI (or deterministic test server if
-  desired for smoke checks), so passing checks actually count toward real in-game verification — unlike host unit
-  tests.
-- **Keep orchestration logic engine-free:** Scenario step state machines, periodic prompt timers, timeout rules, and
-  assertion evaluators belong in an engine-free module (e.g., `src/Debug/TestHarnessLogic.*`) with host tests in
-  `tests/`. The engine side only feeds observations and sends context via `NeuroSDK::SendContext`.
-- **Two possible architectures to weigh during the experiment:**
-  - **In-plugin C++ harness (`src/Debug/`):** Direct access to internal plugin state (`Walker`, `MenuHandler`,
-    `CombatHandler`, `GameplayHandler`, custom quests), triggered by a console command (`NTest`), zero external
-    dependencies.
-  - **External script (e.g., Python/Node proxy or log-watcher + WebSocket / Randy test server):** Easier to iterate on
-    scenarios without rebuilding the DLL, can inspect the exact Neuro WebSocket traffic (validating JSON, `silent`
-    flags, action schemas, and force windows from the server side too!), and can inject prompts directly or via
-    `NSendContext`.
-  - **Hybrid:** A small in-plugin hook/command for game-state assertions & custom quests + a data-driven scenario file
-    (or external WebSocket observer) so adding new scenarios doesn't require recompiling every time.
-- **Protect against AI non-determinism:** LLMs don't always follow instructions on the first try. Design scenarios with
-  generous timeouts, clear periodic nudges, and honest reporting (`PASS` / `FAIL (bug)` / `INCONCLUSIVE (AI didn't
-  attempt step X)`), rather than flaky hard fails.
+- **No mocked engine:** Scenarios run against real FNV + real `neuro-fnv.dll` + real Gary, so passing runs count toward
+  real in-game verification. Visual checks (`NWalkerDebug` overlay stability `#43`, alt-tab rendering `#32`) and wording
+  sign-offs remain manual.
+- **Gary event buffer limit:** Gary retains the newest 1,000 events in `EventLogStore` (and 10,000 in `actorView`); the
+  Python runner must loop `wait_for_events` advancing its `cursor` so long scenarios never drop events.
+- **Protect against AI non-determinism:** Live-LLM scenarios should use generous timeouts, clear user-role nudges via
+  `add_context`, and honest `PASS` / `FAIL (bug)` / `INCONCLUSIVE (AI)` reporting rather than flaky hard fails.
 
-## Open questions (for the designer)
-1. Prefer an **in-plugin C++ harness** (console command like `NTest container_loot`), an **external WebSocket/log
-   test-runner script** sitting between FNV and the AI model (or alongside Randy/Gary), or a **hybrid**?
-2. Should the first experiment run against the **live LLM** (tests real prompt comprehension + exploration tools), or
-   also support a **scripted/deterministic mock Neuro client** for instant regression checks of mechanical flows?
-3. Should this wait for `todo/53-custom-quests.md` first, or start as a minimal context-injection + state-assertion
-   experiment that can plug into custom quests once todo 53 exists?
+## Open questions (minor, settle when starting Phase 1)
+1. Confirm the exact `neuro-fnv.log` location under Mod Organizer 2's VFS (game root vs MO2 `overwrite/`) so the Python
+   runner can auto-discover it or read an env var.
+2. Decide which 2–3 reusable test saves to standardize (e.g., Goodsprings multi-quest + containers/bottles, Primm
+   wrecks) and whether Phase 2 needs programmatic save-loading or if manual save selection per pass is already fast
+   enough.
 
 ## Done when
-- A minimal prototype runs at least 1–2 real `to_verify` scenarios (e.g., container looting / exploration) in game
-  automatically, guiding the AI with periodic context (and optionally a custom quest), checking outcomes, and logging a
-  clear PASS/FAIL/INCONCLUSIVE summary.
-- Engine-free scenario/timer/assertion logic has host tests (`bash tools/test.sh`), code is formatted, and `just debug`
-  passes.
+- Phase 0 pilot is run against live FNV + Gary MCP and its findings (context gaps vs needed C++ telemetry) are recorded.
+- Phase 1 Python runner executes at least 2 real `to_verify` scenarios (one deterministic, one live-LLM) against FNV +
+  Gary MCP, validates Gary diagnostics and `neuro-fnv.log`, optionally runs `--review` against `llama.cpp`, and prints a
+  clear `PASS` / `FAIL` / `INCONCLUSIVE` report.
+- Any Phase 2 C++ hooks (if needed) are opt-in, formatted with `clang-format -i`, pass `bash tools/test.sh` and
+  `just debug`, and pass the manual checks below.
+- `CLAUDE.md` / `AGENTS.md` are updated once the runner is proven in game.
 
 ## Manual in-game checks
-1. Launch FNV without starting any test: verify zero overhead and zero injected messages in normal play.
-2. Start the prototype scenario (e.g., container loot test) in a loaded save: periodic context nudges arrive at the
-   configured interval without spamming during active menu/Walker execution, the AI locates and loots a container, and
-   the harness detects completion and logs `PASS` automatically.
-3. Force a failure or timeout (e.g., run container test in an area with no containers, or cancel mid-run): harness
-   stops cleanly on timeout or manual stop, leaves no lingering custom quest or injected state, and reports the reason.
+1. Run FNV normally without the runner or any Phase 2 debug toggle: verify zero overhead and zero behavior change.
+2. Run the starter deterministic scenario (Pass 1 quests) and live-LLM scenario (Pass 2 container/pokes) against a
+   loaded save via Gary MCP: verify `IdlePoker`/`StatusReminder` timings are untainted, assertions catch real results,
+   and Gary reports zero protocol diagnostics.
+3. Force a failure or timeout (e.g., run the container test with no containers nearby or cancel mid-run): verify the
+   runner cleans up Gary state (`set_paused` / `clear_context` as appropriate) and reports a clear `FAIL` or
+   `INCONCLUSIVE` reason.
