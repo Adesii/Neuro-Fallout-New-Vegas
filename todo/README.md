@@ -45,6 +45,8 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 
 ## To verify (implemented, waiting for an in-game test)
 
+See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md) (5 short passes covering all 20 items below).
+
 | # | Task | Area |
 | - | ---- | ---- |
 | 04 | [Quest categories: main / DLC / optional](to_verify/04-quest-categories.md) (grouped listing, 9 official DLC masters, and 27 base-game main-story Editor IDs from `FalloutNV.esm`) | Quests |
