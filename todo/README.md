@@ -41,6 +41,7 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 61 | [Rethink auto-interacting with targets when following quests](61-quest-following-target-interaction.md) | Quests / Walker |
 | 62 | [Pip-Boy Stats and Data tabs (status, notes, radio, map)](62-pipboy-stats-and-data-tabs.md) | Menus |
 | 63 | [Automated in-game test harness via Gary MCP for to_verify scenarios](63-in-game-automated-test-harness.md) | Tooling / Testing |
+| 64 | [Fix TutorialMenu closing (`close_tutorial` fails to find/use exit control)](64-fix-tutorial-menu-closing.md) | Menus (bug) |
 
 ## To verify (implemented, waiting for an in-game test)
 
