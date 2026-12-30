@@ -3,7 +3,7 @@
 Status: open
 Area: Menus (new `src/Menus/StartMenuHandler.*`, `src/MenuHandler.cpp`, `src/Menus/MessagePopupHandler.cpp`, `scripts/Neuro_FNV.esm/NeuroMainMenuScript.gek`)
 Source: designer, 2026-12-30
-Related: `22-remaining-menus-audit.md`, `archive/31-menu-window-lifecycle-fixes.md`
+Related: `archive/22-remaining-menus-audit.md`, `archive/31-menu-window-lifecycle-fixes.md`
 
 ## Problem
 The main menu flow (continuing the latest save or starting a new game, clicking through its confirmation prompt, and
@@ -29,12 +29,13 @@ Handle the entire main menu flow cleanly in C++ via a dedicated menu handler (`s
 `esms/Neuro_FNV.esm`.
 
 ## Notes
-- **Distinguish main menu vs in-game pause menu (critical):** In FNV, `StartMenu` (`Interface::Start`, id `1013`,
-  singleton at `0x11DAAC0` in `libs/nvse/JG/nvse/GameUI.h`) is shared between the title-screen main menu and the
-  in-game pause menu (`extracts/menus/options/start_menu.xml`, `StartMenu::flags` at `+0x1A8`). Verify the exact
+- **Distinguish main menu vs in-game pause menu (critical — overlaps with `archive/22-remaining-menus-audit.md`):**
+  Both todo 22 (in-game Pause/options audit) and this task touch `StartMenu` (`Interface::Start`, id `1013`, singleton
+  at `0x11DAAC0` in `libs/nvse/JG/nvse/GameUI.h`), which FNV shares between the title-screen main menu and the in-game
+  pause menu (`extracts/menus/options/start_menu.xml`, `StartMenu::flags` at `+0x1A8`). Verify the exact
   `StartMenu::flags` bit(s) (and/or `GameplayHandler::IsReady()` / top menu ID) against JIP-LN-NVSE, JohnnyGuitarNVSE,
-  FalloutNVAccess, and `start_menu.xml` before coding. The handler must **never** click Continue or New Game when the
-  user or Neuro opens the in-game pause menu!
+  FalloutNVAccess, and `start_menu.xml` before coding. This handler owns the title-screen flow only and must **never**
+  click Continue, New Game, or any option when the user or Neuro opens the in-game pause menu!
 - **Read options structurally instead of hardcoded indices:** `StartMenu` exposes `ListBox<Option>` lists
   (`options084`, `options0B4`, `options0E4`, `options114`) and `confirm_container` / `main_container` tiles in
   `start_menu.xml`. Verify which list holds the main menu options and match entries by label/availability rather than

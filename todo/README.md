@@ -32,16 +32,14 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 19 | [Surgery and medical questionnaire menus](19-surgery-medical-menus.md) | Menus |
 | 20 | [Companion wheel](20-companion-wheel.md) | Menus |
 | 21 | [Tutorial, book and SPECIAL book menus](21-tutorial-and-books.md) | Menus |
-| 22 | [Audit of the remaining menus (Pip-Boy tabs, options, map, credits, loading)](22-remaining-menus-audit.md) | Menus |
-| 37 | [Menu executor refactors (large merges, low priority)](37-menu-executor-refactors.md) (3, 4, 6 done; 1, 2, 5 left on purpose) | Cleanup |
 | 44 | [Debug camera: free or top-down view while the Walker runs](44-debug-camera.md) | Tooling |
-| 45 | [Custom navigation grid from raycasts, with A*](45-custom-navigation-grid.md) (first stage built and on by default; first run found no way through the Primm wrecks, correctly: on-demand ray grid with A*, `NWalkerGrid` to try it; saving, sampling ahead and long routes not built) | Walker / pathing |
 | 47 | [Aim down sights automatically past 10 meters](47-auto-aim-down-sights.md) | Combat |
 | 53 | [Custom (plugin-defined) quests](53-custom-quests.md) | Quests |
 | 58 | [Replace the main menu flow with a C++ handler](58-cpp-main-menu-flow.md) | Menus |
 | 59 | [Properly implement the character creation screen (RaceSexMenu)](59-character-creation-screen.md) | Menus |
 | 60 | [Stop do_current_quest when the quest objective changes or updates](60-stop-quest-route-on-objective-change.md) | Quests / Walker |
 | 61 | [Rethink auto-interacting with targets when following quests](61-quest-following-target-interaction.md) | Quests / Walker |
+| 62 | [Pip-Boy Stats and Data tabs (status, notes, radio, map)](62-pipboy-stats-and-data-tabs.md) | Menus |
 
 ## To verify (implemented, waiting for an in-game test)
 
@@ -61,7 +59,7 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 42 | [attack with no weapon equipped only looks at the target](to_verify/42-attack-without-weapon.md) (through todo 50: attack stops the walk that was running, so the melee approach is free) | Combat |
 | 43 | [In-game Walker debug mode: show the computed path](to_verify/43-walker-debug-path-overlay.md) (`NWalkerDebug` console command, D3D9 overlay) | Walker / tooling |
 | 48 | [Check the path ahead with raycasts and detour around blockers](to_verify/48-raycast-path-detours.md) (on by default since 2026-11-12, `NWalkerDetour 0` switches it off; side-step did not help at the Primm car; rerouting reacts but twice left a way through the wrecks; now a loop that asks the pathfinder until its route is ray-clear, then hops to another loaded cell for quest walks, 2026-11-12; hops not yet run) | Walker / pathing |
-| 49 | [Fix JSON string escaping upstream in libneurosdk](to_verify/49-libneurosdk-json-escaping.md) (fixed in `Adesii/libneurosdk` `0166cea` + new speech/silent API `0e1079e`; plugin `ToJsonStringBody` double-escape workarounds removed, `WireText::ToAscii` retained for Windows-1252) | SDK / transport |
+| 49 | [Fix JSON string escaping upstream in libneurosdk](to_verify/49-libneurosdk-json-escaping.md) (fixed in `Adesii/libneurosdk` `0166cea` + new speech/silent API `0e1079e`; JSON escaping verified in game 2026-12-30; fork push + S2C/disconnect transport checks remain) | SDK / transport |
 | 50 | [Anything Neuro starts herself interrupts the do_current_quest route](to_verify/50-quest-route-interrupt-by-move-interact.md) (move, interact, explore, attack, VATS; menus and queries do not) | Walker / Gameplay actions |
 | 51 | [Ask for confirmation before changing the followed quest](to_verify/51-confirm-quest-course-change.md) (Skyrim-style forced `confirm_quest_change` `ActionWindow` naming both quests and their Pip-Boy overviews; no force timer, cancels on menu/quest state change) | Gameplay actions |
 | 52 | [Send a quest's description the first time she follows it](to_verify/52-quest-description-on-first-follow.md) (one-time silent Pip-Boy quest overview on first `do_current_quest`, coordinated with todo 51; ESM check confirmed `CNAM` is dev notes) | Context |
@@ -79,6 +77,7 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 03 | [Attacking objects misses (bottles on the fence)](archive/03-attack-object-aim.md) | Combat |
 | 05 | [close_container action](archive/05-close-container.md) (also the stub `close_*` actions) | Container |
 | 07 | [query_nearby top 20 with priority](archive/07-query-nearby-priority.md) | Gameplay actions |
+| 22 | [Audit of the remaining menus (Pip-Boy tabs, options, map, credits, loading)](archive/22-remaining-menus-audit.md) (Pip-Boy Stats/Data split into todo 62; title-screen StartMenu tracked in todo 58) | Menus |
 | 23 | [Keep the game running and unpaused when the window is unfocused](archive/23-background-focus.md) (forces `bAlwaysActive` on and patches the window procedure's pause on focus loss; INI no longer matters) | Plugin |
 | 24 | [Idle poke, post-action wake-up and greeting](archive/24-idle-poke-and-wakeup.md) (phrase list is a draft) | Context / scheduling |
 | 27 | [Aim unification: camera origin, one target point, safe angle maths](archive/27-aim-unification.md) | Aim / Combat |
@@ -88,8 +87,10 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 33 | [Action registry, scripts and tooling correctness](archive/33-action-registry-and-infra-correctness.md) | Infrastructure (bugs) |
 | 35 | [Quest routing and object classification fixes](archive/35-quest-and-object-query-fixes.md) | Gameplay (bugs) |
 | 36 | [Cross-module duplication and hygiene](archive/36-shared-utilities-cleanup.md) | Cleanup |
+| 37 | [Menu executor refactors (large merges, low priority)](archive/37-menu-executor-refactors.md) (items 3, 4, 6 verified via `close_container` and container/inventory testing; 1, 2, 5 deliberately skipped) | Cleanup |
 | 38 | [Engine-free extraction and missing host tests](archive/38-engine-free-extraction-and-tests.md) | Tests |
 | 39 | [Report all distances to Neuro in metres](archive/39-distances-in-metres.md) | Context formatting |
+| 45 | [Custom navigation grid from raycasts, with A*](archive/45-custom-navigation-grid.md) (Stage 1 on-demand ray grid + A* works well in playtesting; long-range routing superseded by todo 54) | Walker / pathing |
 | 46 | [query_nearby: pages past the first 20, and search by name](archive/46-query-nearby-paging-and-search.md) | Gameplay actions |
 
 See [archive/](archive/README.md).

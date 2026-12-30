@@ -15,6 +15,8 @@ Let Neuro spend skill points and pick perks (and see her new level) and finish t
 ## Before starting
 - Read `CLAUDE.md`; invoke the `neuro-fnv-actions` skill; read `docs/reference-research.md` (menu XML lives in the private
   extracts, see `.references`). Never invent control names, offsets or menu behaviour.
-- This menu has **no stub** (see above): the game just pauses with no actions. Add a handler under `src/Menus/`, register it in `src/MenuHandler.cpp`, and make sure a way out (close/exit) exists first.
-- Follow the menu-scoped `ActionWindow` pattern (see `SpecialAllocationHandler`, `ContainerHandler`), keep `close_*`
-  available, and report what was verified versus assumed with a manual in-game checklist.
+- This menu has **no stub** and **no close action** by design: level-ups must always be completed (`LUM_ContinueButton`,
+  `LUM_BackButton`, `LUM_ResetButton`), never closed or skipped. Add a handler under `src/Menus/` and register it in
+  `src/MenuHandler.cpp`.
+- Follow the menu-scoped `ActionWindow` pattern (see `SpecialAllocationHandler`, `CharGenHandler`, `TraitsHandler`),
+  force completion cleanly, and report what was verified versus assumed with a manual in-game checklist.

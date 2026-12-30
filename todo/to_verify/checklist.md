@@ -16,7 +16,7 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
 ---
 
 ## Pass 1 — Quests & Context (~5 min)
-*Verifies: **04, 41, 50, 51, 52**, plus forced-action JSON escaping from **49**.*
+*Verifies: **04, 41, 50, 51, 52** (`#49` JSON escaping already verified 2026-12-30).*
 
 1. [ ] **Run `query_quests`** with 2+ active quests (ideally main + side/DLC):
    - Main story quest appears **first** tagged `"main story"`, side quests `"side quest"`, DLC `"DLC: <name>"` interleaved by priority; grouped under `### <quest>` headings with consecutive IDs `1..n`. `[#04]`
@@ -26,7 +26,7 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
    - A silent `## Quest overview: <Name>` arrives **once** before Walker's start message. `[#52]`
    - Calling `query_quests` while walking says `do_current_quest` is following it. `[#41]`
 3. [ ] **Course-change confirmation — decline (`select_quest` Quest B while Quest A walks)**:
-   - Forced `confirm_quest_change` opens naming both quests & overviews, with clean JSON (no double-escaped quotes/newlines), while Quest A keeps walking. `[#51, #49]`
+   - Forced `confirm_quest_change` opens naming both quests & overviews while Quest A keeps walking. `[#51]`
    - Answer **No** -> Quest A continues unchanged. `[#51]`
 4. [ ] **Route interrupt (`move_to_object` or `explore` while Quest A walks)**:
    - She walks to the new target and **stays there** (does not turn back onto Quest A). `[#50]`
@@ -40,11 +40,10 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
 ---
 
 ## Pass 2 — Menus, Containers, Idle Pokes & Status Reminders (~5 min)
-*Verifies: **40, 06, 26** (remaining off-centre/LOS checks), plus non-ASCII JSON from **49** (and **37**'s native close).*
+*Verifies: **40, 06, 26** (remaining off-centre/LOS checks).*
 
-1. [ ] **Walk-to container open + non-ASCII + idle poke**:
-   - `interact_with_object` on a container several metres away (ideally containing a non-ASCII item like *Tæles of Chivalrie* or quotes in its name; also glance at an empty container).
-   - Server accepts listing with **no JSON parse error**. `[#49]`
+1. [ ] **Walk-to container open + idle poke**:
+   - `interact_with_object` on a container several metres away (also glance at an empty container).
    - One non-silent state-first `## Container opened` message arrives (no redundant 1 s post-action poke right after; Neuro doesn't try world movement). `[#40]`
    - Idle 6-10 s inside the container -> **container-specific** idle poke fires naming the container, and **no** `## Status` reminder fires. `[#40, #06]`
    - Close with `close_container` -> exits cleanly with no poke spam. `[#40]`
@@ -84,7 +83,7 @@ A single, deduplicated playtest guide covering all 20 tasks currently in `todo/t
 ---
 
 ## Pass 4 — Walking, Stuck Recovery, Detours, NavMesh Map & Overlay (~8 min)
-*Verifies: **54, 48, 43, 25** (and **45** Stage 1 on-demand grid).*
+*Verifies: **54, 48, 43, 25**.*
 
 1. [ ] **Debug overlay & `NWalkerMap` sanity (`NWalkerDebug`)**:
    - Run `NWalkerDebug 1`: overlay stays steady while turning/scoping and log stays quiet. `[#43]`
@@ -141,7 +140,7 @@ Once a pass succeeds, you can move the corresponding tasks from `todo/to_verify/
 | `42` | Unarmed `attack` during quest walk | Pass 3 (steps 3-4) |
 | `43` | Walker debug path overlay (`NWalkerDebug`) | Pass 4 (step 1), Pass 5 (steps 2-3) |
 | `48` | Raycast path detours, rerouting & hops | Pass 4 (steps 2-3) |
-| `49` | `libneurosdk` JSON escaping & transport fixes | Before launch, Pass 1 (step 3), Pass 2 (step 1), Pass 5 (steps 1, 4) |
+| `49` | `libneurosdk` transport & reconnect fixes *(JSON escaping verified 2026-12-30)* | Before launch, Pass 5 (steps 1, 4) |
 | `50` | Actions interrupt `do_current_quest` route | Pass 1 (step 4), Pass 3 (step 4) |
 | `51` | Confirm quest course change | Pass 1 (steps 3, 5-6) |
 | `52` | Quest overview on first follow | Pass 1 (steps 2, 5) |

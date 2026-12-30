@@ -96,16 +96,19 @@ Implemented in the `Adesii/libneurosdk` fork and integrated into `neuro-FNV`:
 - `bash tools/test.sh` (host unit tests) and `just debug` (MSVC x86 Debug build of `neuro-fnv.dll`).
 - `bash tools/cloud-setup.sh --check` (ready).
 
-### Unverified / requires manual in-game check
+### Playtest (designer, 2026-12-30)
+- **Verified in game:** JSON string escaping works cleanly (items 1–3 below).
+
+### Unverified / remaining manual checks
 - Fork commits (`0e1079e` and `0166cea`) must be pushed to `https://github.com/Adesii/libneurosdk` before fresh clones or
   Cloud setups can fetch the bumped submodule commit.
-- Live runtime interaction with Randy / Neuro server in FNV:
-  1. Open a container containing "Tæles of Chivalrie" (or an item with non-ASCII / quote characters) and confirm the
-     server accepts the listing with no JSON parse error.
-  2. Trigger a forced action whose `query` contains quotes or newlines (e.g., dialogue/message popup/confirm quest) and
-     verify the server parses it cleanly with no double-escaped `\"` or `\\n` visible to Neuro.
-  3. Complete an action and verify `action/result` is matched and accepted (including any action id containing special
-     characters).
+- Remaining live transport checks with Randy / Neuro server in FNV:
+  1. ~~Open a container containing "Tæles of Chivalrie" (or an item with non-ASCII / quote characters) and confirm the
+     server accepts the listing with no JSON parse error.~~ (verified 2026-12-30)
+  2. ~~Trigger a forced action whose `query` contains quotes or newlines (e.g., dialogue/message popup/confirm quest) and
+     verify the server parses it cleanly with no double-escaped `\"` or `\\n` visible to Neuro.~~ (verified 2026-12-30)
+  3. ~~Complete an action and verify `action/result` is matched and accepted (including any action id containing special
+     characters).~~ (verified 2026-12-30)
   4. Have the server send a `speech_finished`, an unknown command (e.g., `actions/reregister_all`), or a UTF-8 action
      payload and confirm `NeuroSDK::PollMessages` stays connected without forcing a reconnect.
   5. Stop/restart the Neuro server mid-session and confirm mid-send disconnect triggers a clean reset and reconnect with

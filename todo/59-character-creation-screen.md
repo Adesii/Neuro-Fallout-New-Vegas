@@ -25,10 +25,10 @@ customize her character on the startup character creation screen and explicitly 
   Inspect `extracts/menus/chargen/race_sex_menu.xml` and reference plugins (JIP-LN-NVSE, JohnnyGuitarNVSE,
   FalloutNVAccess, NVSE) for the real tile hierarchy, category/option lists, slider controls, randomize/preset/done
   buttons, and menu fields. Never invent offsets, tile paths, or slider mechanics.
-- **Check overlap with Barber / Surgery (todo 19):** `todo/19-surgery-medical-menus.md` notes that `SurgeryMenu` /
-  `BarberMenu` may share menu id `1036` (`RaceMenu`) or interact with `Surgery` (`1054`). Verify how FNV distinguishes
-  initial character creation from later barber/surgery screens so this handler handles the right mode cleanly (or knows
-  what controls are present in each mode).
+- **Coordinate with `todo/19-surgery-medical-menus.md`:** `Interface::RaceMenu` (id `1036`) is shared between initial
+  character creation and Barber/Surgery modes (alongside `Interface::Surgery`, id `1054`). Whichever task is
+  implemented first must verify how FNV distinguishes initial Doc Mitchell character creation from Barber and Surgery
+  invocations and guard/dispatch cleanly so the two handlers never collide.
 - **Modal stacking during character creation:** In Doc Mitchell's house, `RaceSexMenu` can open alongside or transition
   into `TextEditMenu` ("Enter character name.") and `MessageMenu` confirmation popups (e.g., finishing character
   creation or switching presets/sex). Preserve `MenuHandler.cpp`'s obstructed/unobstructed pattern so any covering popup

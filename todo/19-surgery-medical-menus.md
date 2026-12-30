@@ -9,8 +9,10 @@ Check which of these appear in normal play (doctors, the Goodsprings doctor intr
 get through them (answer the questionnaire; treat or leave surgery).
 
 ## Notes
-- The character editor (RaceMenu 1036) already has `CharacterEditorHandler`; check how surgery/barber reuse the same id before
-  changing anything.
+- **Coordinate with `todo/59-character-creation-screen.md`:** `RaceMenu` (id `1036`, handled by
+  `CharacterEditorHandler`) is shared between initial character creation and Barber/Surgery modes (alongside `Surgery`,
+  id `1054`). Whichever task is implemented first must verify how FNV distinguishes character creation, Barber, and
+  Surgery modes and guard/dispatch cleanly so the two handlers never collide.
 
 ## Before starting
 - Read `CLAUDE.md`; invoke the `neuro-fnv-actions` skill; read `docs/reference-research.md` (menu XML lives in the private

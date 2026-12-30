@@ -1,6 +1,6 @@
 # 45 - Custom navigation grid from raycasts, with A* (evaluation)
 
-Status: in progress (first stage built 2026-11-10 and not yet run in game; saving, sampling ahead and long routes not built)
+Status: archived (verified in game, 2026-12-30; Stage 1 on-demand grid works well, long-range routing superseded by todo 54)
 Area: Walker / pathing (`src/Movement/`, `src/WalkerHandler.cpp`, `src/itr/` pathing)
 Source: designer, 2026-11-07
 Related: `to_verify/43-walker-debug-path-overlay.md` (find out first why the navmesh route fails),

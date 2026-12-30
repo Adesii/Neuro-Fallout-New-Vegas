@@ -1,6 +1,6 @@
 # 37 - Menu executor refactors (large merges)
 
-Status: in progress (items 3, 4 and 6 done, items 1, 2 and 5 deliberately left)
+Status: archived (verified in game, 2026-12-30; items 3, 4, 6 verified, items 1, 2, 5 deliberately skipped)
 Area: `src/Menus/*`, `src/Actions/Menu/*`, `src/Actions/Container|Inventory/*`
 Source: `docs/code-review.md` C2, C3, C5, C6, C7, C8
 
