@@ -1,6 +1,6 @@
 # Combined In-Game Verification Checklist (`to_verify`)
 
-A single, deduplicated playtest guide covering all 21 tasks currently in `todo/to_verify/` (`04, 06, 25, 26, 29, 32, 34, 40, 41, 42, 43, 48, 49, 50, 51, 52, 54, 55, 56, 57, 64`) in **5 short passes (~30 minutes total)** instead of running each task's checklist separately.
+A single, deduplicated playtest guide covering all 22 tasks currently in `todo/to_verify/` (`04, 06, 25, 26, 29, 32, 34, 40, 41, 42, 43, 48, 49, 50, 51, 52, 54, 55, 56, 57, 58, 64`) in **5 short passes (~30 minutes total)** instead of running each task's checklist separately.
 
 - Each step lists the todo numbers it verifies in `[#...]` brackets.
 - Skip redundant permutations: if a scenario behaves cleanly once, move on.
@@ -12,6 +12,7 @@ A single, deduplicated playtest guide covering all 21 tasks currently in `todo/t
 
 - [ ] *(Manual)* **Push `libneurosdk` fork commits** (`0e1079e`, `0166cea`, `1c547e0` to `Adesii/libneurosdk`) if not already pushed, so fresh clones / Cloud stay in sync. `[#49]`
 - [ ] *(Manual)* Pick a save with **2+ active quests** (ideally including a main-story quest plus a side or DLC quest), a nearby container, and enemies nearby (Goodsprings + a Primm save works great).
+- [ ] *(Manual — before testing `#58`)* Update/recompile `NeuroMainMenuScript` in `esms/Neuro_FNV.esm` (via GECK) so the legacy `MenuMode 4` script does not race against `StartMenuHandler`. `[#58]`
 - [ ] *(Manual — before next Gary QA run)* **Restart Gary** so we get a clean diagnostic baseline and can confirm whether `prot/force/multiple` on interrupted `actions/force` (seen 2026-12-30 when Sunny Smiles dialogue / VATS Tutorial interrupted an active force) was left over from the previous session or reproduces fresh.
 
 ---
@@ -99,9 +100,15 @@ A single, deduplicated playtest guide covering all 21 tasks currently in `todo/t
 
 ---
 
-## Pass 5 — Input Safety, Disconnect/Reconnect & Alt-Tab (~3 min)
-*Verifies: **32, 49** (transport resilience), **43** (device reset).*
+## Pass 5 — Main Menu, Input Safety, Disconnect/Reconnect & Alt-Tab (~5 min)
+*Verifies: **58, 32, 49** (transport resilience), **43** (device reset).*
 
+0. [ ] *(Manual — with legacy ESM `MenuMode 4` script disabled)* **C++ title-screen main menu flow (`StartMenuHandler`)**:
+   - Launch with existing saves (and Neuro server running) -> C++ highlights & clicks `Continue`, confirms `Yes`, and loads cleanly (`StartMenuHandler:` lines in `neuro-fnv.log`). `[#58]`
+   - Launch with no saves (or saves moved aside) -> falls back to `New`, confirms `Yes`, and starts a new game cleanly. `[#58]`
+   - Trigger a startup `MessageMenu` popup (e.g., missing plugin warning) -> dismissed cleanly without deadlocking. `[#58]`
+   - In game, press `Esc` to open the Pause menu -> `StartMenuHandler` does **not** click anything and `MenuHandler::DescribeStatus()` reports `"The game is paused in the pause menu."`. `[#58]`
+   - Exit to Main Menu from an active game -> `ResetAutomation` cleans up and main menu entry runs again without stale state. `[#58]`
 1. [ ] *(Partially verified 2026-12-30 via Gary; Manual visual check still needed)* **Kill/restart Neuro server mid-walk or mid-fight**:
    - Verified via Gary: `disconnect_game` mid-walk stopped walking cleanly and reconnected ~10 s later without crashing on `neurosdk_context_destroy`. `[#49]`
    - *(Manual)* Visually verify **no stuck movement key or held mouse button** during disconnect mid-walk and mid-fight (and test with an actual server restart). `[#32, #49]`
@@ -126,7 +133,7 @@ A single, deduplicated playtest guide covering all 21 tasks currently in `todo/t
 
 ### Must be done manually (Gary cannot observe or trigger these)
 - **Repo:** Push `libneurosdk` fork commits (`0e1079e`, `0166cea`, `1c547e0`) to `Adesii/libneurosdk`. `[#49]`
-- **Manual UI / gameplay:** Switch Pip-Boy manually to **Stats/Data** tab (`#40`), trigger non-combat fall/radiation damage (`#29`), visually confirm chest aim + immediate first shot (`#34, #56`), visually confirm zero stuck keys/mouse on disconnect mid-walk/mid-fight (`#32`).
+- **Manual UI / gameplay:** Title-screen Continue / New Game / startup popup / Pause-menu safety / Exit-to-Main-Menu (`#58`, after updating `esms/Neuro_FNV.esm`), switch Pip-Boy manually to **Stats/Data** tab (`#40`), trigger non-combat fall/radiation damage (`#29`), visually confirm chest aim + immediate first shot (`#34, #56`), visually confirm zero stuck keys/mouse on disconnect mid-walk/mid-fight (`#32`).
 - **Console / Save-load / OS:** `NWalkerDebug 1`, `NWalkerDebug 1 1`, `NWalkerMap`, `NWalkerDetour 5`/`1`, Primm save reload clearing `g_blockedLinks`, loading a save mid-walk/mid-fight, and Alt-Tab + `~` console while walking with overlay on (`#32, #43, #48, #54`).
 - **Designer sign-offs:** Below (`#04`, `#06`/`#29`/`#40`, `#55`).
 
@@ -167,4 +174,5 @@ Once a pass succeeds, you can move the corresponding tasks from `todo/to_verify/
 | `55` | `attack` `approach: true` for LOS | Pass 3 (step 3) |
 | `56` | Shoot actors in the chest (torso node) | Pass 3 (step 2) |
 | `57` | Attack hit/miss feedback & draw/reload gating | Pass 3 (steps 1-2) |
+| `58` | C++ title-screen main menu handler (`StartMenuHandler`) | Before launch, Pass 5 (step 0) |
 | `64` | Fix `TutorialMenu` & stubbed menu closing (`UIUtils::GetMenuByType`, `FindControl`) | Pass 2 (step 2) |

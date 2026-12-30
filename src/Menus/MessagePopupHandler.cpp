@@ -48,6 +48,8 @@ ScopedState::Observation g_context;
 
 MessageMenu *GetOpenMenu() {
   auto *menu = MessageMenu::Get();
+  // Popups over StartMenu are owned by StartMenuHandler (on the title screen) or stay human-only (on the in-game
+  // Pause menu).
   if (!menu || !menu->tile || StartMenu::Get() || !UIUtils::IsTopMenu(menu, Interface::Message))
     return nullptr;
   return menu;

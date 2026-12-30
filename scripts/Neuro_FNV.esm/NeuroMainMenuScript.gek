@@ -1,77 +1,19 @@
 scn NeuroMainMenuScript
 
-int continue_button_status
-int nosaves_to_continue_status
-string_var uifullname
-float timer
-int menuid
+; Retired (todo 58):
+; - Title-screen main menu entry (Continue / New Game, confirmation prompts, and startup popups) is now handled in C++
+;   by Menus::StartMenuHandler (src/Menus/StartMenuHandler.cpp).
+; - Post-load / new-game greeting and context are handled in C++ by NeuroSDK (src/NeuroSDK.cpp); the legacy
+;   NeuroStartMessage popup is no longer needed.
+;
+; NOTE: Editing this .gek file does not rebuild esms/Neuro_FNV.esm. Recompile/update NeuroMainMenuScript (or remove
+; NeuroMainQuest) in esms/Neuro_FNV.esm via GECK so the old MenuMode 4 and GameMode blocks do not run alongside C++.
 
 begin MenuMode 4
-    printc "[Neuro] In Main Menu"
-
-    let uifullname := GetActiveUIComponentFullName
-
-    ;Print "[Neuro] Active UI Component: " + $uifullname
-    if IsComponentLoaded "StartMenu\NOGLOW_BRANCH\confirm_container\Yes" == 1 && eval GetUIString ($uifullname + "\string") == "Yes"
-        MenuTapKey 200
-        ClickMenuButton "StartMenu\NOGLOW_BRANCH\confirm_container\Yes" 1
-        return
-    endif
-
-    if IsComponentLoaded "MessageMenu\NOGLOW_BRANCH\MM_MainRect\MM_ButtonList\MM_Button" == 1 && eval GetUIString ($uifullname + "\string") == "OK"
-        MenuTapKey 200
-        Print "Trying to press button: " + $(ClickMenuButton "MessageMenu\NOGLOW_BRANCH\MM_MainRect\MM_ButtonList\MM_Button" 1)
-        set nosaves_to_continue_status to 1
-        return
-    endif
-    if nosaves_to_continue_status == 0
-        let continue_button_status := IsComponentLoaded "StartMenu\NOGLOW_BRANCH\main_container\lb_item_hotrect:6" ; Continue Game Button
-        if continue_button_status == 1
-            set timer to timer + GetSecondsPassed
-            MenuTapKey 200 ;
-        else
-            set nosaves_to_continue_status to 1 ; there is no continue button, so we can assume there are no saves to continue
-        endif
-        Print " active element vs continue button: " + GetUIString ($uifullname + "\string")
-        if continue_button_status == 1 && (timer > 5) && eval GetUIString ($uifullname + "\string") == "Continue"
-            let continue_button_status := ClickMenuButton "StartMenu\NOGLOW_BRANCH\main_container\lb_item_hotrect:6" 1 ; Continue Game Button
-            SetEventHandler "ShowOff:OnMenuCreate" (begin function {menuid}
-                if MenuMode 4
-                    return
-                endif
-                CallAfterFrames 2 NeuroPopupScriptHandlerScript 1 menuid
-
-            end) "first"::1001
-            if continue_button_status == 1
-                Print "[Neuro] Continue Game Button Clicked"
-            else
-                Print "[Neuro] Continue Game Button Not Clicked"
-            endif
-        endif
-    else
-        Print "[Neuro] No Saves to Continue Button Clicked, Starting New Game instead"
-        if eval GetUIString ($uifullname + "\string") != "New"
-            MenuTapKey 208 ; 
-        endif
-        let continue_button_status := IsComponentLoaded "StartMenu\NOGLOW_BRANCH\main_container\lb_item_hotrect:5" ; New Game Button
-        if continue_button_status == 1 && eval (GetUIString ($uifullname + "\string")) == "New"
-            let continue_button_status := ClickMenuButton "StartMenu\NOGLOW_BRANCH\main_container\lb_item_hotrect:5" 1 ; New Game Button
-            if continue_button_status == 1
-                Print "[Neuro] New Game Button Clicked"
-            else
-                Print "[Neuro] New Game Button Not Clicked"
-            endif
-        endif
-    endif
+    return
 end
 
-
-int first_time_game_mode
 begin GameMode
-    if first_time_game_mode == 0
-        set first_time_game_mode to 1
-        StopQuest NeuroMainQuest
-        printc "[Neuro] Game Mode Started"
-        ShowMessage NeuroStartMessage
-    endif
+    StopQuest NeuroMainQuest
+    return
 end

@@ -19,6 +19,7 @@ add_executable(neuro_fnv_tests
     ControlPathTests.cpp
     ScopedStateTests.cpp
     PopupPolicyTests.cpp
+    StartMenuPolicyTests.cpp
     CombatTests.cpp
     HitFeedbackTests.cpp
     StanceTests.cpp
@@ -80,6 +81,7 @@ add_executable(neuro_fnv_tests
     "${REPO}/src/Debug/OverlayMath.cpp"
     "${REPO}/src/Context/Distance.cpp"
     "${REPO}/src/Menus/PopupPolicy.cpp"
+    "${REPO}/src/Menus/StartMenuPolicy.cpp"
     "${REPO}/src/Menus/SpeakerMatch.cpp"
     "${REPO}/src/Menus/SubtitleTracker.cpp"
     "${REPO}/src/utils/ControlPath.cpp"

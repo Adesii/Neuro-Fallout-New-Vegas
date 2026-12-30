@@ -1,7 +1,7 @@
 # 58 - Replace the main menu flow with a C++ handler
 
-Status: open
-Area: Menus (new `src/Menus/StartMenuHandler.*`, `src/MenuHandler.cpp`, `src/Menus/MessagePopupHandler.cpp`, `scripts/Neuro_FNV.esm/NeuroMainMenuScript.gek`)
+Status: to verify
+Area: Menus (`src/Menus/StartMenuHandler.*`, `src/Menus/StartMenuPolicy.*`, `src/MenuHandler.cpp`, `src/Menus/MessagePopupHandler.cpp`, `scripts/Neuro_FNV.esm/NeuroMainMenuScript.gek`)
 Source: designer, 2026-12-30
 Related: `archive/22-remaining-menus-audit.md`, `archive/31-menu-window-lifecycle-fixes.md`
 
@@ -58,13 +58,74 @@ Handle the entire main menu flow cleanly in C++ via a dedicated menu handler (`s
 - **Engine-free logic:** Put any main-menu decision policy (e.g., Continue vs New Game selection, confirmation rules,
   retry/timeout limits) in a small engine-free helper with host tests in `tests/`.
 
-## Open questions (for the designer)
-1. Should the C++ main-menu handler stay fully automatic (Continue if available, otherwise New Game, confirming
-   automatically), or should Neuro be given actions on the main menu (e.g., choose Continue vs New Game)?
-2. Should main-menu auto-entry run immediately on reaching the title screen even if NeuroSDK is not connected yet, or
-   only after Neuro connects?
-3. Should the `GameMode` block in `NeuroMainMenuScript.gek` (`NeuroStartMessage`) stay in the ESM or be dropped when
-   removing the `MenuMode 4` script?
+## Decisions (designer, 2026-12-30)
+1. **Fully automatic title-screen flow:** Continue if available, otherwise New Game, confirming automatically (no Neuro
+   actions exposed on the main menu).
+2. **Connection-gated:** Runs inside `MenuHandler::Process()` once NeuroSDK connects (not before connection).
+3. **Drop the `GameMode` `NeuroStartMessage` block:** The C++ plugin already sends greeting/context on load and new
+   game, so both `MenuMode 4` and `GameMode` startup message logic are retired from `NeuroMainMenuScript.gek`.
+
+## Result
+- Added engine-free `src/Menus/StartMenuPolicy.{hpp,cpp}` (`ChooseMainOption`, `ChooseConfirmButton`,
+  `ChooseStartupPopupButton`, `Controller`) and host tests in `tests/StartMenuPolicyTests.cpp` (registered in
+  `tests/CMakeLists.txt`):
+  - Matches main-menu options structurally by trimmed, case-insensitive whole-word label (`Continue` preferred over
+    `New` / `New Game`) regardless of list order or index shifts.
+  - Confirms entry dialogs (`Yes`) while unconditionally refusing destructive prompts (`quit`, `exit`, `delete`,
+    `overwrite`, `default`, `reset`).
+  - Handles title-screen `MessageMenu` popups: always dismisses single-button popups, answers known continue-loading /
+    missing-content / new-game multi-button prompts (`Yes` / `OK` / `Continue`), and leaves unknown multi-button
+    popups alone rather than guessing.
+  - Tracks retry pacing (`1.5 s` main menu, `1.0 s` confirm/popup, `3.0 s` post-confirm wait — all exceeding
+    `StartMenu::HandleClick`'s ~500 ms debounce — slowing to `15 s` after 5 stuck attempts) and `Continue -> New Game`
+    fallback (immediately on a single-button error popup after Continue, or after 2 Continue attempts).
+- Added `src/Menus/StartMenuHandler.{hpp,cpp}` and wired it into `src/MenuHandler.cpp`:
+  - Guards title-screen detection with three independent checks so the in-game Pause menu (`StartMenu`, id `1013` /
+    `Interface::Pause` in vendored JG `GameUI.h`) is never touched: `!GameplayHandler::IsReady()`,
+    `!(player && player->parentCell)`, and `main_title` (`tile034`) visible with `pause_background` (`tile05C`) hidden.
+    Note: cross-checking `yUI-NVSE` (`CommonLib/Bethesda/StartMenu.hpp`) showed `StartMenu::flags` (`+0x1A8`) bit `0x2`
+    is `kHasChangedSettings` rather than `kOptFlag_PauseMenu` (which lives on `StartMenu::Option::flags`), so
+    `StartMenu::flags` is logged for diagnostics only and not used to distinguish main vs pause.
+  - Reads live `StartMenu::options084` (`main_container`) and `StartMenu::options0E4` (`confirm_container`) rows
+    filtered by `!item->byte08` and `UIUtils::IsControlAvailable(item->tile)` (requiring container `_enabled` and item
+    visibility), pauses automatically when Settings/Options/SaveLoad/Downloads submenus are open, highlights the target
+    row via `SetSelectedTile` + `ScrollToHighlight`, and activates via `HandleClick`.
+  - Handles title-screen `MessageMenu` popups directly while keeping `MessagePopupHandler` suppressed whenever
+    `StartMenu::Get()` is non-null (so Pause-menu popups remain human-only).
+  - Updated `MenuHandler::DescribeStatus()` so title-screen status comes from `StartMenuHandler::DescribeStatus()` and
+    in-game `StartMenu` accurately reports `"The game is paused in the pause menu."`. Also added `StartMenu::Get()` to
+    `modalPresent` in `MenuHandler::Process()` so underlying menus pause cleanly behind the Pause menu.
+- Retired `scripts/Neuro_FNV.esm/NeuroMainMenuScript.gek` (minimal `MenuMode 4` no-op and `GameMode` `StopQuest
+  NeuroMainQuest` stub, with a note that `esms/Neuro_FNV.esm` must be updated in GECK to remove the compiled script
+  blocks).
+
+### Evidence
+- Vendored `libs/nvse/JG/nvse/GameUI.h`: `StartMenu` (`0x11DAAC0`, `sizeof == 0x1D4`), `Interface::Pause = 1013`,
+  `ListBox<Option>` layout (`options084`, `options0E4`, `ListBoxItem::byte08`), `ListBox::Insert` setting
+  `kTileValue_id = -1`.
+- Private menu XML: `extracts/menus/options/start_menu.xml` (`main_container` id 0, `settings_container` id 1,
+  `options_container` id 2, `main_title` id 3, `saveload_container` id 6, `confirm_container` id 7,
+  `confirm_question` id 8, `pause_background` id 13, `downloads_container` id 14, `confirm_warning` id 20) and
+  `extracts/menus/prefabs/list_box_template.xml` (`target = parent._enabled && me._enabled`, `visible = listindex >= 0`).
+- Reference plugins: `FalloutNVAccess` (`0694d7a8`, `src/menus/StartMenuHandler.cpp`, `docs/startmenu-class-layout.md`),
+  `itr-nvse` (`cab7d9b0`, `itr-nvse/commands/StartNewGameCommand.cpp`: `StartMenu::HandleClick` ~500 ms debounce,
+  `player->parentCell` title check, hover-select before click), `yUI-NVSE` (`77387bec`,
+  `CommonLib/Bethesda/StartMenu.hpp`: `StartMenu::flags` vs `Option::EnumWhichMenus`), `JIP-LN-NVSE` (`5a30ac43`,
+  `functions_jip/jip_fn_ui.h`: `ClickMenuButton` `HandleClick` invocation).
+
+### Checks run
+- `clang-format -i` on all changed C++ files.
+- `bash tools/test.sh`: 487/487 host unit tests passed (including 10 new tests in `tests/StartMenuPolicyTests.cpp`).
+- `just debug`: 32-bit Windows MSVC Debug build (`neuro-fnv.dll`) succeeded cleanly.
+
+### Unverified (needs in-game check)
+- Runtime behavior of `StartMenu::options084`/`options0E4` `SetSelectedTile` + `HandleClick` on FNV 1.4.0.525 (and
+  compatibility with UI mods such as Vanilla UI Plus / Darnified UI).
+- Whether `StartMenu` `main_title` (`tile034`) / `pause_background` (`tile05C`) visibility behaves identically across
+  title screen, in-game Pause, and Exit-to-Main-Menu transitions.
+- Real missing-content and corrupt-save `MessageMenu` popup handling over `StartMenu`.
+- **ESM step required before testing:** Disable/recompile `NeuroMainMenuScript` in `esms/Neuro_FNV.esm` (via GECK) so
+  the old `MenuMode 4` script does not race against `StartMenuHandler`.
 
 ## Before starting
 - Read `CLAUDE.md`, `docs/reference-research.md`, and `.claude/skills/neuro-fnv-actions/SKILL.md` (if adding Neuro
