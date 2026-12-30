@@ -38,6 +38,10 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 45 | [Custom navigation grid from raycasts, with A*](45-custom-navigation-grid.md) (first stage built and on by default; first run found no way through the Primm wrecks, correctly: on-demand ray grid with A*, `NWalkerGrid` to try it; saving, sampling ahead and long routes not built) | Walker / pathing |
 | 47 | [Aim down sights automatically past 10 meters](47-auto-aim-down-sights.md) | Combat |
 | 53 | [Custom (plugin-defined) quests](53-custom-quests.md) | Quests |
+| 58 | [Replace the main menu flow with a C++ handler](58-cpp-main-menu-flow.md) | Menus |
+| 59 | [Properly implement the character creation screen (RaceSexMenu)](59-character-creation-screen.md) | Menus |
+| 60 | [Stop do_current_quest when the quest objective changes or updates](60-stop-quest-route-on-objective-change.md) | Quests / Walker |
+| 61 | [Rethink auto-interacting with targets when following quests](61-quest-following-target-interaction.md) | Quests / Walker |
 
 ## To verify (implemented, waiting for an in-game test)
 
