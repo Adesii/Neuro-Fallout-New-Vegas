@@ -437,11 +437,12 @@ bool NeuroSDK::RegisterActions(const std::vector<Actions::Definition> &definitio
   descriptions.reserve(definitions.size());
   for (const auto &definition : definitions) {
     _DMESSAGE("Registering NeuroSDK action: %s", definition.name.c_str());
-    schemas.push_back(definition.schema.Serialize()); // JsonSchema already writes ASCII
+    const bool hasSchema = !definition.schema.IsEmpty();
+    schemas.push_back(hasSchema ? definition.schema.Serialize() : std::string{}); // JsonSchema already writes ASCII
     descriptions.push_back(WireText::ToAscii(definition.description));
     actions.push_back({.name = const_cast<char *>(definition.name.c_str()),
                        .description = const_cast<char *>(descriptions.back().c_str()),
-                       .json_schema = const_cast<char *>(schemas.back().c_str())});
+                       .json_schema = hasSchema ? const_cast<char *>(schemas.back().c_str()) : nullptr});
   }
 
   neurosdk_message_t message{};
