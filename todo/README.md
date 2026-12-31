@@ -41,6 +41,10 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 62 | [Pip-Boy Stats and Data tabs (status, notes, radio, map)](62-pipboy-stats-and-data-tabs.md) | Menus |
 | 63 | [Automated in-game test harness via Gary MCP for to_verify scenarios](63-in-game-automated-test-harness.md) | Tooling / Testing |
 | 66 | [Expand deterministic E2E test coverage across todos and codebase](66-expand-e2e-test-coverage.md) | Tooling / Testing |
+| 67 | [Expand E2E test coverage runnable right now in `e2e_empty_box`](67-e2e-empty-box-expansion.md) | Tooling / Testing |
+| 68 | [E2E tests requiring vanilla `coc` cells or 1-2 named saves](68-e2e-vanilla-world-and-named-saves.md) | Tooling / Testing |
+| 69 | [Offline Python `.esp` + `NAVM` arena generator and navmesh topology E2E suite](69-e2e-esp-navm-arena-generator.md) | Tooling / Testing |
+| 70 | [Optional `TestBridge` engine telemetry & `StartMenuHandler` E2E tests](70-e2e-bridge-telemetry-and-startmenu.md) | Tooling / Testing |
 
 ## To verify (implemented, waiting for an in-game test)
 

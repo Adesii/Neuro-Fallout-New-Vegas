@@ -3,7 +3,7 @@
 Status: open
 Area: Tooling / Testing (`tools/e2e/` + minimal `src/Debug/TestBridge*` primitives only where needed)
 Source: designer, 2026-12-31
-Related: `archive/65-deterministic-e2e-test-suite.md`, `63-in-game-automated-test-harness.md`, `to_verify/checklist.md`
+Related: `archive/65-deterministic-e2e-test-suite.md`, `63-in-game-automated-test-harness.md`, `67-e2e-empty-box-expansion.md`, `68-e2e-vanilla-world-and-named-saves.md`, `69-e2e-esp-navm-arena-generator.md`, `70-e2e-bridge-telemetry-and-startmenu.md`, `to_verify/checklist.md`
 
 ## Problem
 The deterministic Tier 3 E2E framework (`tools/e2e/` + `src/Debug/TestBridge.*`) is now proven in game and already caught real engine bugs on its first runs (`QuantityMenu` hover-only lookup + `currentQtt` mismatch, redundant FNV `(count)` row suffixes). However, only container looting is covered so far, while dozens of gameplay, menu, combat, navigation, quest, and protocol features in `todo/to_verify/`, `todo/archive/`, and `src/` still rely on manual playtesting.
@@ -40,8 +40,11 @@ Systematically audit existing `todo/to_verify/` items, `todo/archive/` items, an
    - `tools/e2e/test_protocol_resilience.py` (`protocol.*`, 2 cases): `disconnect_mid_walk_reconnects_cleanly`, `utf8_payload_speech_finished_and_unknown_command`.
 6. **Stubbed menus & closing (`#64`, `StubMenuHandler`) — *(verified live in FNV, 3/3 passing)*:**
    - `tools/e2e/test_stub_menus.py` (`stub_menus.*`, 3 cases): `sleep_wait_open_and_close` (`ShowSleepWaitMenu 0`), `tutorial_open_and_close` (`ShowTutorialMenu 000ABC58`), `lockpick_open_and_close` (locked `metal_box` + stacked tutorial handling).
-7. **Quests & course-change confirmation (`#04`, `#41`, `#50`, `#51`, `#52`) — *(not yet implemented)*:**
-   - Against a standard multi-quest save (or scripted quest start), test `query_quests`, `do_current_quest`, `select_quest` confirmation decline/accept, and `move_to_object` interruption.
+7. **Next expansion waves (split by requirements):**
+   - [`67-e2e-empty-box-expansion.md`](67-e2e-empty-box-expansion.md) — **Currently possible in `e2e_empty_box`** (zero new saves, zero `.esp`, zero C++ changes): remaining 9 `StubMenuHandler` exit controls, `MessagePopupHandler` / `DialogHandler` / `SubtitleHandler` / chargen menus (`SpecialAllocation`, `CharGen`, `Traits`, `TextEdit`, `CharacterEditor`), object shooting / hit-miss feedback / torso-aim log / damage & death (`#29`, `#56`, `#57`), VATS & container/Pip-Boy edge cases, in-box quest updates, perception/timers (`SeePush`, `StatusReminder`, `ContextGate`), Havok barricades, and mid-combat disconnect/reload safety.
+   - [`68-e2e-vanilla-world-and-named-saves.md`](68-e2e-vanilla-world-and-named-saves.md) — **Currently possible via vanilla `coc` or 1–2 named saves**: `PlaceTracker` cell changes, interim interior doors, Goodsprings multi-quest Pass 1 (`#04`, `#41`, `#50`, `#51`, `#52`), Primm `NavMeshMap`/`NavChain` (`#48`, `#54`), and casino stubbed menus if needed.
+   - [`69-e2e-esp-navm-arena-generator.md`](69-e2e-esp-navm-arena-generator.md) — **Blocked on Offline Python `.esp` + `NAVM` Arena Generator (`tools/e2e/gen_arena.py`)**: disconnected navmesh islands/gaps, stairs/balconies (`WrongFloor`), `XLOC` locked/unlocked interior doors, `XTEL` load doors, narrow doorways, and self-contained `NAVI`/`NVMI`/`NVCI` multi-navmesh chain loops.
+   - [`70-e2e-bridge-telemetry-and-startmenu.md`](70-e2e-bridge-telemetry-and-startmenu.md) — **Requires small opt-in `TestBridge` C++ additions / ESM rebuild**: read-only engine telemetry in `ping` (`hp`/`rads`/`ap`/`crouched`/`in_combat`/`menu_stack`), `StartMenuHandler` Pause-menu & Exit-to-Main-Menu E2E (`#58`), and the permanent manual-only boundary.
 
 ## Guidelines
 - Prefer dynamically spawning fixtures inside the single `e2e_empty_box` save via `TestBridge` (`spawn` + `console`) rather than authoring new saves, reserving extra saves only for real-world terrain/quest scenarios that cannot be spawned.
