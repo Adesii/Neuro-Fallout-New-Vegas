@@ -1,21 +1,21 @@
 {
+  "base_save": "e2e_empty_box",
   "bridge_host": "127.0.0.1",
   "bridge_port": 8765,
   "neuro_host": "127.0.0.1",
   "neuro_port": 8766,
   "log_path": null,
   "looting": {
-    "base_save": "e2e_loot_base",
-    "container_name": "REPLACE_WITH_EXACT_CHEST_DISPLAY_NAME",
-    "container_editor_id": null,
-    "container_form_id": "REPLACE_WITH_HEX_REF_FORMID_OR_USE_EDITOR_ID",
+    "container_form": "00096D5E",
+    "spawn_distance": 140,
+    "spawn_direction": 0,
     "primary_item": {
-      "form_id": "REPLACE_WITH_VERIFIED_HEX_FORMID",
-      "display_name": "REPLACE_WITH_EXACT_ITEM_NAME"
+      "form_id": "00015169",
+      "display_name": "Stimpak"
     },
     "secondary_item": {
-      "form_id": "REPLACE_WITH_VERIFIED_HEX_FORMID",
-      "display_name": "REPLACE_WITH_EXACT_ITEM_NAME"
+      "form_id": "0001519E",
+      "display_name": "Nuka-Cola"
     },
     "stacked_count": 10,
     "extra_setup_commands": []

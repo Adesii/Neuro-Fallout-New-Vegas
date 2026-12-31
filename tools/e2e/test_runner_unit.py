@@ -10,11 +10,17 @@ import unittest
 
 import websockets
 
-from tools.e2e.bridge_client import TestBridgeClient
-from tools.e2e.config import E2EConfig, FixtureItem, LootingFixtureConfig, load_config
+from tools.e2e.config import (
+    DEFAULT_CONTAINER_FORM,
+    DEFAULT_PRIMARY_ITEM,
+    DEFAULT_SECONDARY_ITEM,
+    E2EConfig,
+    FixtureItem,
+    LootingFixtureConfig,
+    load_config,
+)
 from tools.e2e.harness import E2EHarness
 from tools.e2e.neuro_server import (
-    NeuroMockServer,
     parse_item_listing,
     parse_nearby_objects,
 )
@@ -56,52 +62,28 @@ class ParserTests(unittest.TestCase):
         self.assertEqual((items[0].index, items[0].name, items[0].count, items[0].equipped), (1, "Stimpak", 10, False))
         self.assertEqual((items[1].index, items[1].name, items[1].count, items[1].equipped), (2, "9mm Pistol", 1, True))
 
-    def test_config_setup_commands_editor_id_and_form_id(self) -> None:
-        item = FixtureItem(form_id="00015169", display_name="Stimpak")
-        cfg_edid = LootingFixtureConfig(
-            base_save="e2e_base",
-            container_name="Metal Box",
-            container_editor_id="NeuroTestChestRef",
-            primary_item=item,
-            secondary_item=item,
-        )
-        self.assertEqual(
-            cfg_edid.build_setup_commands([(item, 3)]),
-            [
-                "player.removeallitems",
-                "NeuroTestChestRef.removeallitems",
-                "NeuroTestChestRef.additem 00015169 3",
-            ],
-        )
+    def test_load_config_minimal_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "minimal.json"
+            cfg_path.write_text(json.dumps({"base_save": "e2e_empty_box"}), encoding="utf-8")
+            loaded = load_config(cfg_path)
+            self.assertEqual(loaded.base_save, "e2e_empty_box")
+            self.assertEqual(loaded.looting.container_form, DEFAULT_CONTAINER_FORM)
+            self.assertEqual(loaded.looting.primary_item, DEFAULT_PRIMARY_ITEM)
+            self.assertEqual(loaded.looting.secondary_item, DEFAULT_SECONDARY_ITEM)
 
-        cfg_form = LootingFixtureConfig(
-            base_save="e2e_base",
-            container_name="Metal Box",
-            container_form_id="00123456",
-            primary_item=item,
-            secondary_item=item,
-        )
-        self.assertEqual(
-            cfg_form.build_setup_commands([(item, 3)]),
-            [
-                "player.removeallitems",
-                {"cmd": "removeallitems", "ref": "00123456"},
-                {"cmd": "additem 00015169 3", "ref": "00123456"},
-            ],
-        )
-
-    def test_load_config_roundtrip(self) -> None:
+    def test_load_config_overrides(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = Path(tmp) / "cfg.json"
             cfg_path.write_text(
                 json.dumps(
                     {
+                        "base_save": "box_save",
                         "bridge_port": 9101,
                         "neuro_port": 9102,
                         "looting": {
-                            "base_save": "box_save",
-                            "container_name": "Test Chest",
-                            "container_editor_id": "TestChestRef",
+                            "container_form": "Footlocker01Empty",
+                            "spawn_distance": 180,
                             "primary_item": {"form_id": "00001111", "display_name": "Item A"},
                             "secondary_item": {"form_id": "00002222", "display_name": "Item B"},
                             "stacked_count": 8,
@@ -111,25 +93,31 @@ class ParserTests(unittest.TestCase):
                 encoding="utf-8",
             )
             loaded = load_config(cfg_path)
+            self.assertEqual(loaded.base_save, "box_save")
             self.assertEqual(loaded.bridge_port, 9101)
             self.assertEqual(loaded.neuro_port, 9102)
-            self.assertEqual(loaded.looting.base_save, "box_save")
+            self.assertEqual(loaded.looting.container_form, "Footlocker01Empty")
+            self.assertEqual(loaded.looting.spawn_distance, 180)
             self.assertEqual(loaded.looting.stacked_count, 8)
 
 
 class _SimulatedGame:
-    """Tiny fake of both TestBridge TCP and NeuroSDK WebSocket to verify the Python harness offline."""
+    """Tiny fake of both TestBridge TCP (with spawn) and NeuroSDK WebSocket to verify the Python harness offline."""
 
     def __init__(self) -> None:
-        self.container_items: list[tuple[str, int]] = []
+        self.spawned_containers: dict[str, tuple[str, list[tuple[str, int]]]] = {}
+        self.next_ref_id = 0xFF000100
+        self.active_container_ref: str | None = None
         self.player_items: list[tuple[str, int]] = []
-        self.form_names = {"00001111": "Item A", "00002222": "Item B"}
+        self.form_names = {
+            "00096D5E": "Metal Box",
+            "00015169": "Stimpak",
+            "0001519E": "Nuka-Cola",
+        }
         self.start_menu_auto = False
-        self.container_open = False
         self.tcp_server: asyncio.Server | None = None
         self.tcp_port = 0
         self._ws_task: asyncio.Task[None] | None = None
-        self._stop = asyncio.Event()
 
     async def start_bridge(self) -> None:
         self.tcp_server = await asyncio.start_server(self._handle_bridge, "127.0.0.1", 0)
@@ -140,7 +128,6 @@ class _SimulatedGame:
         self._ws_task = asyncio.create_task(self._run_ws(ws_url))
 
     async def stop(self) -> None:
-        self._stop.set()
         if self._ws_task:
             self._ws_task.cancel()
             try:
@@ -166,7 +153,7 @@ class _SimulatedGame:
                         "neuro_connected": True,
                         "start_menu_auto": self.start_menu_auto,
                         "top_menu": 1004,
-                        "cell": "TestBox",
+                        "cell": "TestEmptyBox",
                         "held_keys": 0,
                         "player_pos": [0.0, 0.0, 0.0],
                     }
@@ -174,19 +161,33 @@ class _SimulatedGame:
                     self.start_menu_auto = bool(req["enabled"])
                     resp = {"ok": True}
                 elif op == "load_save":
-                    self.container_open = False
+                    # Reloading the empty box save wipes every dynamically spawned reference.
+                    self.spawned_containers.clear()
+                    self.active_container_ref = None
                     resp = {"ok": True, "loaded": True}
+                elif op == "spawn":
+                    form = str(req["form"])
+                    ref_hex = f"{self.next_ref_id:08X}"
+                    self.next_ref_id += 1
+                    name = self.form_names.get(form, "Metal Box")
+                    self.spawned_containers[ref_hex] = (name, [])
+                    resp = {"ok": True, "ref": ref_hex, "name": name, "pos": [0.0, float(req.get("distance", 140)), 0.0]}
                 elif op == "console":
                     results = []
                     for entry in req["commands"]:
-                        cmd = entry["cmd"] if isinstance(entry, dict) else entry
+                        if isinstance(entry, dict):
+                            cmd = entry["cmd"]
+                            ref = entry.get("ref")
+                        else:
+                            cmd = entry
+                            ref = None
                         if cmd == "player.removeallitems":
                             self.player_items.clear()
-                        elif cmd.endswith("removeallitems"):
-                            self.container_items.clear()
-                        elif "additem " in cmd:
-                            _, form_id, count_str = cmd.split()[-3:]
-                            self.container_items.append((self.form_names[form_id], int(count_str)))
+                        elif cmd == "removeallitems" and ref in self.spawned_containers:
+                            self.spawned_containers[ref][1].clear()
+                        elif cmd.startswith("additem ") and ref in self.spawned_containers:
+                            _, form_id, count_str = cmd.split()
+                            self.spawned_containers[ref][1].append((self.form_names[form_id], int(count_str)))
                         results.append({"ok": True})
                     resp = {"ok": True, "results": results}
                 else:
@@ -222,6 +223,7 @@ class _SimulatedGame:
                     },
                 }
             )
+            last_nearby_refs: list[str] = []
             async for raw in ws:
                 msg = json.loads(raw)
                 if msg.get("command") != "action":
@@ -232,19 +234,22 @@ class _SimulatedGame:
                 params = json.loads(data["data"]) if data.get("data") else {}
 
                 if name == "query_nearby":
+                    last_nearby_refs = list(self.spawned_containers.keys())
+                    lines = ["## Nearby objects"]
+                    for idx, ref_hex in enumerate(last_nearby_refs, start=1):
+                        cname, _ = self.spawned_containers[ref_hex]
+                        lines.append(f"- `{idx}` - **Container** - {cname} - 2 m")
                     await send(
                         {
                             "command": "action/result",
                             "game": "Fallout: New Vegas",
-                            "data": {
-                                "id": aid,
-                                "success": True,
-                                "message": "## Nearby objects\n- `1` - **Container** - Test Chest - 2 m",
-                            },
+                            "data": {"id": aid, "success": True, "message": "\n".join(lines)},
                         }
                     )
                 elif name == "interact_with_object":
-                    self.container_open = True
+                    obj_id = int(params["id"]) - 1
+                    self.active_container_ref = last_nearby_refs[obj_id]
+                    cname, items = self.spawned_containers[self.active_container_ref]
                     await send(
                         {"command": "action/result", "game": "Fallout: New Vegas", "data": {"id": aid, "success": True, "message": ""}}
                     )
@@ -267,27 +272,25 @@ class _SimulatedGame:
                             },
                         }
                     )
-                    if not self.container_items:
+                    if not items:
                         open_msg = (
-                            "## Container opened\nYou opened Test Chest and are now inside its menu, not in gameplay. "
+                            f"## Container opened\nYou opened {cname} and are now inside its menu, not in gameplay. "
                             "It is empty. Movement and world actions are unavailable until you close it."
                         )
                     else:
                         open_msg = (
-                            "## Container opened\nYou opened Test Chest and are now inside its menu, not in gameplay. "
-                            "Movement and world actions are unavailable until you close it.\n\n"
-                            "## Container contents: Test Chest\n" + self._format_items(self.container_items)
+                            f"## Container opened\nYou opened {cname} and are now inside its menu, not in gameplay. "
+                            f"Movement and world actions are unavailable until you close it.\n\n"
+                            f"## Container contents: {cname}\n" + self._format_items(items)
                         )
                     await send(
-                        {
-                            "command": "context",
-                            "game": "Fallout: New Vegas",
-                            "data": {"message": open_msg, "silent": False},
-                        }
+                        {"command": "context", "game": "Fallout: New Vegas", "data": {"message": open_msg, "silent": False}}
                     )
                 elif name == "loot_item":
+                    assert self.active_container_ref is not None
+                    _, items = self.spawned_containers[self.active_container_ref]
                     idx = int(params["index"]) - 1
-                    item_name, count = self.container_items.pop(idx)
+                    item_name, count = items.pop(idx)
                     self.player_items.append((item_name, count))
                     await send(
                         {"command": "action/result", "game": "Fallout: New Vegas", "data": {"id": aid, "success": True, "message": ""}}
@@ -296,15 +299,14 @@ class _SimulatedGame:
                         {
                             "command": "context",
                             "game": "Fallout: New Vegas",
-                            "data": {
-                                "message": f"## Container transfer\nLooted {item_name} x{count}.",
-                                "silent": True,
-                            },
+                            "data": {"message": f"## Container transfer\nLooted {item_name} x{count}.", "silent": True},
                         }
                     )
                 elif name == "loot_all":
-                    self.player_items.extend(self.container_items)
-                    self.container_items.clear()
+                    assert self.active_container_ref is not None
+                    _, items = self.spawned_containers[self.active_container_ref]
+                    self.player_items.extend(items)
+                    items.clear()
                     await send(
                         {"command": "action/result", "game": "Fallout: New Vegas", "data": {"id": aid, "success": True, "message": ""}}
                     )
@@ -312,13 +314,12 @@ class _SimulatedGame:
                         {
                             "command": "context",
                             "game": "Fallout: New Vegas",
-                            "data": {
-                                "message": "## Container loot\nTake All completed; the container is empty.",
-                                "silent": True,
-                            },
+                            "data": {"message": "## Container loot\nTake All completed; the container is empty.", "silent": True},
                         }
                     )
                 elif name == "query_items":
+                    assert self.active_container_ref is not None
+                    cname, items = self.spawned_containers[self.active_container_ref]
                     await send(
                         {"command": "action/result", "game": "Fallout: New Vegas", "data": {"id": aid, "success": True, "message": ""}}
                     )
@@ -326,10 +327,7 @@ class _SimulatedGame:
                         {
                             "command": "context",
                             "game": "Fallout: New Vegas",
-                            "data": {
-                                "message": "## Container contents: Test Chest\n" + self._format_items(self.container_items),
-                                "silent": True,
-                            },
+                            "data": {"message": f"## Container contents: {cname}\n" + self._format_items(items), "silent": True},
                         }
                     )
                 elif name == "query_own_items":
@@ -340,14 +338,11 @@ class _SimulatedGame:
                         {
                             "command": "context",
                             "game": "Fallout: New Vegas",
-                            "data": {
-                                "message": "## Your inventory\n" + self._format_items(self.player_items),
-                                "silent": True,
-                            },
+                            "data": {"message": "## Your inventory\n" + self._format_items(self.player_items), "silent": True},
                         }
                     )
                 elif name == "close_container":
-                    self.container_open = False
+                    self.active_container_ref = None
                     await send(
                         {"command": "action/result", "game": "Fallout: New Vegas", "data": {"id": aid, "success": True, "message": ""}}
                     )
@@ -391,22 +386,21 @@ class _SimulatedGame:
 
 
 class HarnessLoopbackTests(unittest.IsolatedAsyncioTestCase):
-    async def test_all_four_looting_cases_against_simulated_game(self) -> None:
+    async def test_all_four_looting_cases_dynamically_spawned_in_empty_box(self) -> None:
         sim = _SimulatedGame()
         await sim.start_bridge()
         try:
             cfg = E2EConfig(
+                base_save="e2e_empty_box",
                 bridge_host="127.0.0.1",
                 bridge_port=sim.tcp_port,
                 neuro_host="127.0.0.1",
                 neuro_port=0,
                 log_path=None,
                 looting=LootingFixtureConfig(
-                    base_save="e2e_loot_base",
-                    container_name="Test Chest",
-                    container_editor_id="TestChestRef",
-                    primary_item=FixtureItem(form_id="00001111", display_name="Item A"),
-                    secondary_item=FixtureItem(form_id="00002222", display_name="Item B"),
+                    container_form=DEFAULT_CONTAINER_FORM,
+                    primary_item=DEFAULT_PRIMARY_ITEM,
+                    secondary_item=DEFAULT_SECONDARY_ITEM,
                     stacked_count=10,
                 ),
             )

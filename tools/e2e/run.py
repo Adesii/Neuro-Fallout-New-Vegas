@@ -10,13 +10,12 @@ import sys
 import time
 import traceback
 
-from tools.e2e.config import load_config
+from tools.e2e.config import E2EConfig, load_config
 from tools.e2e.harness import E2EHarness
 from tools.e2e.test_container_looting import CASES, E2ECase
 
 
-async def _run_suite(config_path: Path, name_filter: str | None, connect_timeout: float) -> int:
-    config = load_config(config_path)
+async def _run_suite(config: E2EConfig, name_filter: str | None, connect_timeout: float) -> int:
     selected: list[E2ECase] = [
         case for case in CASES if not name_filter or name_filter.lower() in case.name.lower()
     ]
@@ -27,7 +26,8 @@ async def _run_suite(config_path: Path, name_filter: str | None, connect_timeout
     harness = E2EHarness(config)
     print(
         f"Starting Neuro mock server on ws://{config.neuro_host}:{config.neuro_port} "
-        f"and connecting to TestBridge on {config.bridge_host}:{config.bridge_port}..."
+        f"and connecting to TestBridge on {config.bridge_host}:{config.bridge_port} "
+        f"(base save: {config.base_save!r})..."
     )
     await harness.start(connect_timeout=connect_timeout)
 
@@ -58,12 +58,37 @@ async def _run_suite(config_path: Path, name_filter: str | None, connect_timeout
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run deterministic neuro-FNV E2E tests against a running FNV instance.")
+    parser = argparse.ArgumentParser(
+        description="Run deterministic neuro-FNV E2E tests against a running FNV instance."
+    )
+    parser.add_argument(
+        "--save",
+        default=os.environ.get("NEURO_FNV_E2E_SAVE"),
+        help="Name of the shared empty-box base save (e.g. e2e_empty_box). No config file required when set.",
+    )
     parser.add_argument(
         "--config",
         type=Path,
-        default=Path(os.environ.get("NEURO_FNV_E2E_CONFIG", "tools/e2e/fixtures/looting.local.json")),
-        help="Path to the E2E fixture config JSON (default: $NEURO_FNV_E2E_CONFIG or tools/e2e/fixtures/looting.local.json).",
+        default=Path(os.environ["NEURO_FNV_E2E_CONFIG"]) if "NEURO_FNV_E2E_CONFIG" in os.environ else None,
+        help="Optional JSON config file for custom ports, log_path, or item/container FormID overrides.",
+    )
+    parser.add_argument(
+        "--bridge-port",
+        type=int,
+        default=int(os.environ.get("NEURO_FNV_E2E_PORT", "8765")),
+        help="TestBridge TCP port (default: $NEURO_FNV_E2E_PORT or 8765).",
+    )
+    parser.add_argument(
+        "--neuro-port",
+        type=int,
+        default=8766,
+        help="Local Neuro mock WebSocket server port (default: 8766).",
+    )
+    parser.add_argument(
+        "--log",
+        type=Path,
+        default=None,
+        help="Optional path to neuro-fnv.log for automatic failure excerpts.",
     )
     parser.add_argument(
         "--filter",
@@ -78,15 +103,37 @@ def main(argv: list[str] | None = None) -> int:
         help="Seconds to wait for FNV TestBridge + NeuroSDK WebSocket connection (default: 45).",
     )
     args = parser.parse_args(argv)
-    if not args.config.is_file():
+
+    if args.config is not None:
+        if not args.config.is_file():
+            print(f"Config file not found: {args.config}", file=sys.stderr)
+            return 2
+        config = load_config(args.config)
+        if args.save:
+            config = E2EConfig(
+                base_save=args.save,
+                bridge_host=config.bridge_host,
+                bridge_port=config.bridge_port,
+                neuro_host=config.neuro_host,
+                neuro_port=config.neuro_port,
+                log_path=args.log or config.log_path,
+                looting=config.looting,
+            )
+    elif args.save:
+        config = E2EConfig(
+            base_save=args.save,
+            bridge_port=args.bridge_port,
+            neuro_port=args.neuro_port,
+            log_path=args.log,
+        )
+    else:
         print(
-            f"Config file not found: {args.config}\n"
-            f"Copy tools/e2e/fixtures/looting.example.json to {args.config} and fill in your base save, "
-            f"chest reference, and verified item FormIDs.",
+            "Specify --save <empty_box_save_name> (e.g. --save e2e_empty_box) or --config <file.json>.",
             file=sys.stderr,
         )
         return 2
-    return asyncio.run(_run_suite(args.config, args.name_filter, args.connect_timeout))
+
+    return asyncio.run(_run_suite(config, args.name_filter, args.connect_timeout))
 
 
 if __name__ == "__main__":

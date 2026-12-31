@@ -1,5 +1,6 @@
 #include "TestBridge.hpp"
 #include "Debug/TestBridgeProtocol.hpp"
+#include "GameAPI.h"
 #include "GameObjects.h"
 #include "GameUI.h"
 #include "GameplayHandler.hpp"
@@ -166,6 +167,41 @@ void HandleLoadSave(const std::string &saveName) {
   }
 }
 
+// Engine PlaceAtMe helper in FalloutNV.exe 1.4.0.525 (verified in JIP-LN-NVSE internal/jip_core.h and
+// itr-nvse commands/ImperativeCommands.cpp).
+TESObjectREFR *PlaceAtMeEngine(TESObjectREFR *refr, TESForm *form, uint32_t count, uint32_t distance,
+                               uint32_t direction, float health) {
+  return CdeclCall<TESObjectREFR *>(0x5C4B30, refr, form, count, distance, direction, health);
+}
+
+void HandleSpawn(const Protocol::SpawnRequest &req) {
+  auto *player = PlayerCharacter::GetSingleton();
+  if (!GameplayHandler::IsReady() || !player || !player->parentCell) {
+    SendResponse(Protocol::FormatError("Cannot spawn while no game cell is loaded."));
+    return;
+  }
+
+  TESForm *baseForm =
+      req.formId ? TESForm::GetFormByNumericID(*req.formId) : TESForm::GetFormByEditorID(req.editorId.c_str());
+  if (!baseForm) {
+    SendResponse(Protocol::FormatError("Base form not found."));
+    return;
+  }
+
+  TESObjectREFR *spawned = PlaceAtMeEngine(player, baseForm, 1, req.distance, req.direction, 1.0f);
+  if (!spawned) {
+    SendResponse(Protocol::FormatError("PlaceAtMe failed to create reference."));
+    return;
+  }
+
+  const char *fullName = spawned->GetFullName();
+  const NiPoint3 pos = spawned->GetPos();
+  _MESSAGE("TestBridge: spawned %08X ('%s') at (%.1f, %.1f, %.1f)", spawned->GetFormID(), fullName ? fullName : "",
+           pos.x, pos.y, pos.z);
+  SendResponse(Protocol::FormatSpawnResult(
+      {.refFormId = spawned->GetFormID(), .name = fullName ? fullName : "", .x = pos.x, .y = pos.y, .z = pos.z}));
+}
+
 void HandleLine(std::string_view line) {
   Protocol::Request req;
   std::string error;
@@ -187,6 +223,9 @@ void HandleLine(std::string_view line) {
     break;
   case Protocol::Op::LoadSave:
     HandleLoadSave(req.saveName);
+    break;
+  case Protocol::Op::Spawn:
+    HandleSpawn(req.spawn);
     break;
   }
 }

@@ -1,74 +1,63 @@
-"""Fixture configuration models for Tier 3 E2E tests."""
+"""Fixture configuration models for Tier 3 E2E tests.
+
+All default FormIDs below were verified directly from FalloutNV.esm:
+- 00096D5E: MetalBox01Empty (CONT, 0 default items, display name "Metal Box")
+- 00015169: Stimpak (ALCH, display name "Stimpak")
+- 0001519E: NukaCola (ALCH, display name "Nuka-Cola")
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
-from typing import Any
 
 
 @dataclass(frozen=True)
 class FixtureItem:
-    """An item injected into a container via console additem during Tier 3 setup."""
+    """An item injected into a dynamically spawned container via additem."""
 
     form_id: str
     display_name: str
 
 
+DEFAULT_CONTAINER_FORM = "00096D5E"  # MetalBox01Empty ("Metal Box")
+DEFAULT_PRIMARY_ITEM = FixtureItem(form_id="00015169", display_name="Stimpak")
+DEFAULT_SECONDARY_ITEM = FixtureItem(form_id="0001519E", display_name="Nuka-Cola")
+
+
 @dataclass(frozen=True)
 class LootingFixtureConfig:
-    """Config-driven Tier 3 chest looting fixture (works with either a vanilla save or GECK box-room ESP)."""
+    """Tier 3 looting parameters; tests dynamically spawn the chest inside the shared empty box save."""
 
-    base_save: str
-    container_name: str
-    # Either container_editor_id (e.g. GECK box room "NeuroTestChestRef") OR container_form_id (hex FormID).
-    container_editor_id: str | None = None
-    container_form_id: str | None = None
-    # Single/stackable item used for basic loot + QuantityMenu stack tests.
-    primary_item: FixtureItem = field(default_factory=lambda: FixtureItem(form_id="", display_name=""))
-    # Second distinct item used for Take All (loot_all) test.
-    secondary_item: FixtureItem = field(default_factory=lambda: FixtureItem(form_id="", display_name=""))
+    container_form: str = DEFAULT_CONTAINER_FORM
+    spawn_distance: int = 140  # ~2 m in front of player (69.99 game units/m)
+    spawn_direction: int = 0  # 0=front, 1=back, 2=left, 3=right
+    primary_item: FixtureItem = field(default_factory=lambda: DEFAULT_PRIMARY_ITEM)
+    secondary_item: FixtureItem = field(default_factory=lambda: DEFAULT_SECONDARY_ITEM)
     # Stack size large enough to trigger FNV's QuantityMenu (default threshold in vanilla FNV is >5).
     stacked_count: int = 10
-    # Optional extra setup console commands run right after load_save (e.g. positioning or clearing nearby clutter).
     extra_setup_commands: tuple[str, ...] = ()
-
-    def build_container_command(self, verb_and_args: str) -> str | dict[str, Any]:
-        """Build a TestBridge console command targeting the configured container."""
-        if self.container_editor_id:
-            return f"{self.container_editor_id}.{verb_and_args}"
-        if self.container_form_id:
-            return {"cmd": verb_and_args, "ref": self.container_form_id}
-        raise ValueError("LootingFixtureConfig requires either container_editor_id or container_form_id")
-
-    def build_setup_commands(self, items: list[tuple[FixtureItem, int]]) -> list[str | dict[str, Any]]:
-        """Build isolated Tier 3 setup commands: clear player, clear chest, populate exact items."""
-        commands: list[str | dict[str, Any]] = list(self.extra_setup_commands)
-        commands.append("player.removeallitems")
-        commands.append(self.build_container_command("removeallitems"))
-        for item, count in items:
-            if count <= 0:
-                continue
-            commands.append(self.build_container_command(f"additem {item.form_id} {count}"))
-        return commands
 
 
 @dataclass(frozen=True)
 class E2EConfig:
-    bridge_host: str
-    bridge_port: int
-    neuro_host: str
-    neuro_port: int
-    log_path: Path | None
-    looting: LootingFixtureConfig
+    base_save: str
+    bridge_host: str = "127.0.0.1"
+    bridge_port: int = 8765
+    neuro_host: str = "127.0.0.1"
+    neuro_port: int = 8766
+    log_path: Path | None = None
+    looting: LootingFixtureConfig = field(default_factory=LootingFixtureConfig)
 
 
 def load_config(path: Path) -> E2EConfig:
     raw = json.loads(path.read_text(encoding="utf-8"))
-    looting_raw = raw["looting"]
+    looting_raw = raw.get("looting", {})
 
-    def read_item(key: str) -> FixtureItem:
+    def read_item(key: str, default: FixtureItem) -> FixtureItem:
+        if key not in looting_raw:
+            return default
         entry = looting_raw[key]
         form_id = str(entry["form_id"]).strip()
         display_name = str(entry["display_name"]).strip()
@@ -76,25 +65,24 @@ def load_config(path: Path) -> E2EConfig:
             raise ValueError(f"looting.{key} requires non-empty form_id and display_name")
         return FixtureItem(form_id=form_id, display_name=display_name)
 
-    container_editor_id = looting_raw.get("container_editor_id")
-    container_form_id = looting_raw.get("container_form_id")
-    if not container_editor_id and not container_form_id:
-        raise ValueError("looting config requires either 'container_editor_id' or 'container_form_id'")
+    base_save = str(raw.get("base_save") or looting_raw.get("base_save") or "").strip()
+    if not base_save:
+        raise ValueError("Config requires a non-empty 'base_save' (the empty box save name)")
 
     log_path_raw = raw.get("log_path")
     return E2EConfig(
+        base_save=base_save,
         bridge_host=str(raw.get("bridge_host", "127.0.0.1")),
         bridge_port=int(raw.get("bridge_port", 8765)),
         neuro_host=str(raw.get("neuro_host", "127.0.0.1")),
         neuro_port=int(raw.get("neuro_port", 8766)),
         log_path=Path(log_path_raw) if log_path_raw else None,
         looting=LootingFixtureConfig(
-            base_save=str(looting_raw["base_save"]),
-            container_name=str(looting_raw["container_name"]),
-            container_editor_id=str(container_editor_id) if container_editor_id else None,
-            container_form_id=str(container_form_id) if container_form_id else None,
-            primary_item=read_item("primary_item"),
-            secondary_item=read_item("secondary_item"),
+            container_form=str(looting_raw.get("container_form", DEFAULT_CONTAINER_FORM)),
+            spawn_distance=int(looting_raw.get("spawn_distance", 140)),
+            spawn_direction=int(looting_raw.get("spawn_direction", 0)),
+            primary_item=read_item("primary_item", DEFAULT_PRIMARY_ITEM),
+            secondary_item=read_item("secondary_item", DEFAULT_SECONDARY_ITEM),
             stacked_count=int(looting_raw.get("stacked_count", 10)),
             extra_setup_commands=tuple(str(c) for c in looting_raw.get("extra_setup_commands", [])),
         ),

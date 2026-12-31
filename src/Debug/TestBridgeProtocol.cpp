@@ -28,6 +28,26 @@ bool ReadString(const json_object_s *object, std::string_view key, std::string &
   return true;
 }
 
+bool ReadOptionalUint32(const json_object_s *object, std::string_view key, uint32_t &out, std::string &error) {
+  const auto *element = FindElement(object, key);
+  if (!element || element->value->type == json_type_null)
+    return true;
+  const auto *num = json_value_as_number(element->value);
+  if (!num) {
+    error = std::string(key) + " must be a non-negative integer.";
+    return false;
+  }
+  uint32_t parsed = 0;
+  const char *end = num->number + num->number_size;
+  const auto res = std::from_chars(num->number, end, parsed);
+  if (res.ec != std::errc() || res.ptr != end) {
+    error = std::string(key) + " must be a valid non-negative integer.";
+    return false;
+  }
+  out = parsed;
+  return true;
+}
+
 bool IsControlChar(unsigned char ch) { return ch < 0x20 || ch == 0x7F; }
 
 bool ParseConsoleEntry(json_value_s *value, ConsoleCommand &out, std::string &error) {
@@ -114,6 +134,17 @@ bool ParseFormIdHex(std::string_view text, uint32_t &out) {
   return true;
 }
 
+bool IsSafeEditorId(std::string_view text) {
+  if (text.empty() || text.size() > 128)
+    return false;
+  for (unsigned char ch : text) {
+    const bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_';
+    if (!ok)
+      return false;
+  }
+  return true;
+}
+
 bool IsSafeSaveName(std::string_view name) {
   if (name.empty() || name.size() > 200)
     return false;
@@ -127,6 +158,12 @@ bool IsSafeSaveName(std::string_view name) {
 }
 
 std::string BuildLoadGameCommand(std::string_view saveName) { return "LoadGame \"" + std::string(saveName) + "\""; }
+
+std::string FormatFormIdHex(uint32_t formId) {
+  char buf[16];
+  std::snprintf(buf, sizeof(buf), "%08X", formId);
+  return std::string(buf);
+}
 
 bool ParseRequest(std::string_view line, Request &out, std::string &error) {
   if (line.empty()) {
@@ -198,6 +235,32 @@ bool ParseRequest(std::string_view line, Request &out, std::string &error) {
       return false;
     }
     out.enabled = json_value_is_true(enabledElem->value);
+    return true;
+  }
+  if (op == "spawn") {
+    out.op = Op::Spawn;
+    std::string formStr;
+    if (!ReadString(obj, "form", formStr) || formStr.empty()) {
+      error = "spawn requires non-empty string field 'form' (hex FormID or Editor ID).";
+      return false;
+    }
+    uint32_t formId = 0;
+    if (ParseFormIdHex(formStr, formId)) {
+      out.spawn.formId = formId;
+    } else if (IsSafeEditorId(formStr)) {
+      out.spawn.editorId = std::move(formStr);
+    } else {
+      error = "spawn 'form' must be a valid hex FormID or ASCII Editor ID.";
+      return false;
+    }
+    if (!ReadOptionalUint32(obj, "distance", out.spawn.distance, error))
+      return false;
+    if (!ReadOptionalUint32(obj, "direction", out.spawn.direction, error))
+      return false;
+    if (out.spawn.direction > 3) {
+      error = "spawn 'direction' must be 0 (front), 1 (back), 2 (left), or 3 (right).";
+      return false;
+    }
     return true;
   }
 
@@ -292,6 +355,16 @@ std::string FormatConsoleResults(const std::vector<ConsoleOutcome> &results) {
     os << "}";
   }
   os << "]}\n";
+  return os.str();
+}
+
+std::string FormatSpawnResult(const SpawnOutcome &outcome) {
+  std::ostringstream os;
+  os << std::fixed << std::setprecision(2);
+  os << "{\"ok\":true"
+     << ",\"ref\":\"" << FormatFormIdHex(outcome.refFormId) << "\""
+     << ",\"name\":\"" << EscapeJson(outcome.name) << "\""
+     << ",\"pos\":[" << outcome.x << "," << outcome.y << "," << outcome.z << "]}\n";
   return os.str();
 }
 

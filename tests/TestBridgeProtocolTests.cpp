@@ -143,6 +143,36 @@ TEST("TestBridge.FormatResponses") {
   const std::string consoleRes = FormatConsoleResults({{true, ""}, {false, "ref not found"}});
   CHECK_EQ(consoleRes,
            std::string("{\"ok\":false,\"results\":[{\"ok\":true},{\"ok\":false,\"error\":\"ref not found\"}]}\n"));
+
+  const std::string spawnRes = FormatSpawnResult({0xFF000812u, "Metal Box", 10.0f, 20.5f, 0.0f});
+  CHECK_EQ(spawnRes,
+           std::string("{\"ok\":true,\"ref\":\"FF000812\",\"name\":\"Metal Box\",\"pos\":[10.00,20.50,0.00]}\n"));
+}
+
+TEST("TestBridge.ParseRequest_Spawn") {
+  Request req;
+  std::string err;
+
+  REQUIRE(ParseRequest(R"({"op":"spawn","form":"00096D5E"})", req, err));
+  CHECK(req.op == Op::Spawn);
+  REQUIRE(req.spawn.formId.has_value());
+  CHECK_EQ(*req.spawn.formId, 0x00096D5Eu);
+  CHECK(req.spawn.editorId.empty());
+  CHECK_EQ(req.spawn.distance, 140u);
+  CHECK_EQ(req.spawn.direction, 0u);
+
+  REQUIRE(ParseRequest(R"({"op":"spawn","form":"MetalBox01Empty","distance":210,"direction":2})", req, err));
+  CHECK(req.op == Op::Spawn);
+  CHECK(!req.spawn.formId.has_value());
+  CHECK_EQ(req.spawn.editorId, std::string("MetalBox01Empty"));
+  CHECK_EQ(req.spawn.distance, 210u);
+  CHECK_EQ(req.spawn.direction, 2u);
+
+  CHECK(!ParseRequest(R"({"op":"spawn"})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":""})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"bad form!"})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"00096D5E","direction":4})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"00096D5E","distance":-5})", req, err));
 }
 
 } // namespace

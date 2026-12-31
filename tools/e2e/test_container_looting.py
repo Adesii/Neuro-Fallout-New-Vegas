@@ -1,10 +1,11 @@
-"""Tier 3 deterministic E2E tests for container looting."""
+"""Tier 3 deterministic E2E tests for container looting (dynamically spawned in one empty box save)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
+from tools.e2e.bridge_client import SpawnResponse
 from tools.e2e.config import FixtureItem
 from tools.e2e.harness import E2EHarness
 from tools.e2e.neuro_server import ListedItemEntry, NearbyEntry, parse_item_listing, parse_nearby_objects
@@ -22,12 +23,15 @@ class E2ECase:
 
 def _find_container(nearby: list[NearbyEntry], expected_name: str) -> NearbyEntry:
     containers = [entry for entry in nearby if entry.category.lower() == "container"]
-    exact = [entry for entry in containers if entry.name.lower() == expected_name.lower()]
-    if exact:
-        return exact[0]
-    partial = [entry for entry in containers if expected_name.lower() in entry.name.lower()]
-    if partial:
-        return partial[0]
+    if expected_name:
+        exact = [entry for entry in containers if entry.name.lower() == expected_name.lower()]
+        if exact:
+            return exact[0]
+        partial = [entry for entry in containers if expected_name.lower() in entry.name.lower()]
+        if partial:
+            return partial[0]
+    elif len(containers) == 1:
+        return containers[0]
     raise AssertionError(
         f"Expected container matching {expected_name!r} in query_nearby; got containers={containers}, all={nearby}"
     )
@@ -49,16 +53,29 @@ def _find_item_index(actual: list[ListedItemEntry], item: FixtureItem) -> int:
     raise AssertionError(f"Item {item.display_name!r} not found in listing: {actual}")
 
 
-async def _open_fixture_container(harness: E2EHarness) -> tuple[str, int]:
-    """Query nearby objects, interact with the configured chest, and return (opened_context_message, cursor_after)."""
-    looting = harness.config.looting
+async def _setup_and_open_spawned_chest(
+    harness: E2EHarness, items: list[tuple[FixtureItem, int]]
+) -> tuple[SpawnResponse, str]:
+    """Reset to the empty box save, spawn a fresh container with `items`, and open it via Neuro-SDK."""
+    cfg = harness.config.looting
+    await harness.reset_to_empty_box(
+        clear_player_inventory=True,
+        extra_commands=cfg.extra_setup_commands,
+        expected_actions=GAMEPLAY_ACTIONS,
+    )
+    spawned = await harness.spawn_container(
+        cfg.container_form,
+        items,
+        distance=cfg.spawn_distance,
+        direction=cfg.spawn_direction,
+    )
 
     query_res = await harness.neuro.call_action("query_nearby", {})
     if not query_res.success:
         raise AssertionError(f"query_nearby failed: {query_res.message}")
 
     nearby = parse_nearby_objects(query_res.message)
-    chest = _find_container(nearby, looting.container_name)
+    chest = _find_container(nearby, spawned.name)
 
     before_interact = harness.neuro.cursor()
     interact_res = await harness.neuro.call_action("interact_with_object", {"id": chest.id})
@@ -73,7 +90,7 @@ async def _open_fixture_container(harness: E2EHarness) -> tuple[str, int]:
     )
     await harness.neuro.wait_for_actions(CONTAINER_ACTIONS, timeout=10.0)
     await harness.neuro.wait_for_actions_absent(GAMEPLAY_ACTIONS, timeout=10.0)
-    return str(opened_ev.payload["data"]["message"]), harness.neuro.cursor()
+    return spawned, str(opened_ev.payload["data"]["message"])
 
 
 async def _close_container_and_verify(harness: E2EHarness) -> None:
@@ -93,16 +110,11 @@ async def _close_container_and_verify(harness: E2EHarness) -> None:
 
 
 async def test_basic_loot_single_item(harness: E2EHarness) -> None:
-    """Open isolated chest, verify exact contents, loot item, confirm inventory transfer, close chest."""
+    """Spawn chest with 1 item, open, verify contents, loot, confirm inventory transfer, close."""
     cfg = harness.config.looting
     fixture_items = [(cfg.primary_item, 1)]
-    await harness.reset_fixture(
-        cfg.base_save,
-        cfg.build_setup_commands(fixture_items),
-        expected_actions=GAMEPLAY_ACTIONS,
-    )
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, fixture_items)
 
-    opened_msg, _ = await _open_fixture_container(harness)
     listed = parse_item_listing(opened_msg)
     _assert_items_match(listed, fixture_items)
 
@@ -155,15 +167,8 @@ async def test_basic_loot_single_item(harness: E2EHarness) -> None:
 
 
 async def test_empty_container(harness: E2EHarness) -> None:
-    """Open an empty chest, verify empty announcement, and close cleanly."""
-    cfg = harness.config.looting
-    await harness.reset_fixture(
-        cfg.base_save,
-        cfg.build_setup_commands([]),
-        expected_actions=GAMEPLAY_ACTIONS,
-    )
-
-    opened_msg, _ = await _open_fixture_container(harness)
+    """Spawn an empty chest, verify empty announcement, and close cleanly."""
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, [])
     if "It is empty." not in opened_msg:
         raise AssertionError(f"Expected 'It is empty.' in container open message, got: {opened_msg!r}")
 
@@ -172,17 +177,12 @@ async def test_empty_container(harness: E2EHarness) -> None:
 
 
 async def test_loot_stacked_item_quantity_menu(harness: E2EHarness) -> None:
-    """Loot a large stack that triggers FNV's QuantityMenu and verify full stack transfer."""
+    """Spawn a large stack that triggers FNV's QuantityMenu and verify full stack transfer."""
     cfg = harness.config.looting
     count = max(6, cfg.stacked_count)
     fixture_items = [(cfg.primary_item, count)]
-    await harness.reset_fixture(
-        cfg.base_save,
-        cfg.build_setup_commands(fixture_items),
-        expected_actions=GAMEPLAY_ACTIONS,
-    )
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, fixture_items)
 
-    opened_msg, _ = await _open_fixture_container(harness)
     listed = parse_item_listing(opened_msg)
     _assert_items_match(listed, fixture_items)
 
@@ -208,16 +208,11 @@ async def test_loot_stacked_item_quantity_menu(harness: E2EHarness) -> None:
 
 
 async def test_loot_all(harness: E2EHarness) -> None:
-    """Populate multiple distinct items, invoke loot_all, and confirm clean completion and exit."""
+    """Spawn chest with multiple distinct items, invoke loot_all, and confirm clean completion and exit."""
     cfg = harness.config.looting
     fixture_items = [(cfg.primary_item, 2), (cfg.secondary_item, 1)]
-    await harness.reset_fixture(
-        cfg.base_save,
-        cfg.build_setup_commands(fixture_items),
-        expected_actions=GAMEPLAY_ACTIONS,
-    )
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, fixture_items)
 
-    opened_msg, _ = await _open_fixture_container(harness)
     listed = parse_item_listing(opened_msg)
     _assert_items_match(listed, fixture_items)
 

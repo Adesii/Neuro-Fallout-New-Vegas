@@ -14,6 +14,13 @@ class BridgeError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class SpawnResponse:
+    ref: str
+    name: str
+    pos: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
 class PingResponse:
     ready: bool
     neuro_connected: bool
@@ -110,6 +117,24 @@ class TestBridgeClient:
         if not resp.get("ok"):
             raise BridgeError(f"console failed: {resp}")
         return results
+
+    async def spawn(
+        self,
+        form: str,
+        *,
+        distance: int = 140,
+        direction: int = 0,
+        timeout: float = 15.0,
+    ) -> SpawnResponse:
+        resp = await self._request(
+            {"op": "spawn", "form": form, "distance": int(distance), "direction": int(direction)},
+            timeout=timeout,
+        )
+        if not resp.get("ok"):
+            raise BridgeError(f"spawn({form!r}) failed: {resp.get('error', resp)}")
+        pos_raw = resp.get("pos", [0.0, 0.0, 0.0])
+        pos = (float(pos_raw[0]), float(pos_raw[1]), float(pos_raw[2]))
+        return SpawnResponse(ref=str(resp["ref"]), name=str(resp.get("name", "")), pos=pos)
 
     async def wait_ready(self, *, require_neuro: bool = True, timeout: float = 30.0) -> PingResponse:
         deadline = time.monotonic() + timeout
