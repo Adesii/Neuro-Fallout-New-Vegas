@@ -229,6 +229,11 @@ void HandleSpawn(const Protocol::SpawnRequest &req) {
       std::snprintf(cmdBuf, sizeof(cmdBuf), "SetScale %.3f", *req.scale);
       g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
     }
+
+    // SetPos/SetAngle/SetScale move a spawned static's visual node without rebuilding its static Havok collision body;
+    // NVSE Update3D reloads the 3D + Havok shape at the new transform so LOS and PathProbe raycasts see the cover.
+    if (!spawned->IsActor() && (placedTarget || req.yawDeg || req.scale))
+      g_consoleInterface->RunScriptLine2("Update3D", spawned, true);
   }
 
   const char *fullName = spawned->GetFullName();

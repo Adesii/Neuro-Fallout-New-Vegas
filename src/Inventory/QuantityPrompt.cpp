@@ -100,6 +100,7 @@ QuantityStep AdvanceQuantity(QuantityMenu &menu, int stackCount, int targetQuant
 
   if (!ClickQuantityControl(menu, menu.tile38, "NOGLOW_BRANCH/QM_MainRect/QM_OKButton", kOkButtonId))
     return QuantityStep::Failed;
+  _DMESSAGE("QuantityPrompt: confirmed selected=%d target=%d stack=%d", *selected, targetQuantity, stackCount);
   return QuantityStep::Confirmed;
 }
 

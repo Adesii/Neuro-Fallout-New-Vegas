@@ -35,6 +35,7 @@ struct Execution {
   bool query = false;
   bool keyringSelected = false;
   bool quantityObserved = false;
+  bool observeMismatchLogged = false;
   Menu *quantityOwner = nullptr;
   Operation operation = Operation::Equip;
   Inventory::ItemIdentity identity;
@@ -330,7 +331,7 @@ void FinishItem() {
   g_queue.pop_front();
 }
 
-bool ObserveItem(const Execution &execution) {
+bool ObserveItem(Execution &execution) {
   bool ambiguous = false;
   auto *row = FindLive(execution.identity, &ambiguous);
   if (ambiguous) {
@@ -360,6 +361,13 @@ bool ObserveItem(const Execution &execution) {
   if (complete) {
     FinishItem();
     return true;
+  }
+  if (!execution.observeMismatchLogged && execution.phase == Execution::Phase::Observe) {
+    execution.observeMismatchLogged = true;
+    _DMESSAGE("Inventory ObserveItem pending: op=%d form=%08X prev=%lld after=%lld expectedDrop=%d row=%p rowCount=%d",
+              static_cast<int>(execution.operation), execution.identity.formId, static_cast<long long>(previousCount),
+              static_cast<long long>(count), execution.count, static_cast<void *>(row),
+              row && row->object ? row->object->iNumber : -1);
   }
   return false;
 }

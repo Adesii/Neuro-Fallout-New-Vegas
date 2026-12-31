@@ -44,10 +44,15 @@ constexpr auto kCancelTimeout = std::chrono::seconds(4);
 constexpr auto kPlaybackWatchdog = std::chrono::seconds(90);
 constexpr float kPulseSeconds = 0.12f;
 constexpr uint32_t kProjectileTargetType = 2; // itr-nvse VATSTargetType_Projectile: not an actor to shoot
+// DirectInput scancodes read directly by VATSMenu's PC limb-cycling routine (FalloutNV.exe 1.4.0.525 0x7f3842 /
+// 0x7f39c8: OSInputGlobals::GetKeyState(0x11, 1) and GetKeyState(0x1f, 1), NOT remapped ControlCodes).
+constexpr uint32_t kDikW = 0x11;
+constexpr uint32_t kDikS = 0x1F;
 
 // Control paths are children of the menu's GlowBranch rect (vats_menu.xml; FalloutNVAccess reads them the same way).
 constexpr const char *kAcceptButton = "GlowBranch/accept_button";
 constexpr const char *kReturnButton = "GlowBranch/return_button";
+constexpr const char *kLeftArrow = "GlowBranch/left_arrow";
 constexpr const char *kRightArrow = "GlowBranch/right_arrow";
 
 struct ListedPart {
@@ -164,8 +169,15 @@ std::vector<ListedTarget> ReadListing() {
       listed.health = actor->avOwner.GetActorValueF(eActorVal_Health);
       listed.maxHealth = actor->avOwner.GetPermanentActorValueF(eActorVal_Health);
     }
-    for (auto *partNode = &target->bodyParts; partNode && partNode->item; partNode = partNode->next)
-      listed.parts.push_back({partNode->item->bodyPartId, LimbNameOf(partNode->item), ChanceOf(partNode->item)});
+    for (auto *partNode = &target->bodyParts; partNode && partNode->item; partNode = partNode->next) {
+      auto *part = partNode->item;
+      // VATSMenu's PC limb cycling (0x7f3990 / 0x7f3aff) skips body parts whose percentTile is hidden.
+      if (part->percentTile) {
+        if (auto *vis = part->percentTile->GetValue(kTileValue_visible); vis && vis->num == 0.0f)
+          continue;
+      }
+      listed.parts.push_back({part->bodyPartId, LimbNameOf(part), ChanceOf(part)});
+    }
     if (!listed.parts.empty())
       targets.push_back(std::move(listed));
   }
@@ -271,13 +283,15 @@ void AdvanceShot(Menu *menu, Clock::time_point now) {
       exec.nextStepAt = now + kStepDelay;
       return;
     }
-    // Forward is tried first, then backward, so the target is reached whichever way the engine cycles.
+    // VATSMenu::HandleClick (0x7ef030 / 0x7ef463): right_arrow (id 3) and left_arrow (id 2) cycle targets (0x11f21cc).
     const int limit = 2 * exec.targetCount + 2;
     if (exec.attempts >= limit) {
       AbortExecution("Could not switch to " + exec.shot.targetName + ".");
       return;
     }
-    PulseControl(exec.attempts < exec.targetCount + 1 ? ControlCode::Forward : ControlCode::Backward);
+    const bool forward = exec.attempts < exec.targetCount + 1;
+    if (!ClickIfAvailable(menu, forward ? kRightArrow : kLeftArrow))
+      PulseControl(forward ? ControlCode::Right : ControlCode::Left);
     ++exec.attempts;
     exec.nextStepAt = now + kSwitchDelay;
     return;
@@ -289,16 +303,13 @@ void AdvanceShot(Menu *menu, Clock::time_point now) {
       exec.nextStepAt = now + kStepDelay;
       return;
     }
-    // Keys first (right cycles forward), then the clickable on-screen arrow, each over the whole part list.
-    const int keyAttempts = exec.partCount + 1;
-    if (exec.attempts >= 2 * keyAttempts) {
+    // VATSMenu PC limb cycling (0x7f3842 / 0x7f39c8) reads DIK_W (0x11) for next limb and DIK_S (0x1F) for previous.
+    const int forwardAttempts = exec.partCount + 2;
+    if (exec.attempts >= 2 * forwardAttempts) {
       AbortExecution("Could not select " + exec.shot.bodyPartName + " on " + exec.shot.targetName + ".");
       return;
     }
-    if (exec.attempts < keyAttempts)
-      PulseControl(ControlCode::Right);
-    else
-      ClickIfAvailable(menu, kRightArrow);
+    g_pulses.Pulse(exec.attempts < forwardAttempts ? kDikW : kDikS, kPulseSeconds);
     ++exec.attempts;
     exec.nextStepAt = now + kStepDelay;
     return;
