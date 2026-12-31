@@ -30,6 +30,10 @@ size_t PageCount(size_t total);
 // Null when `page` (zero-based; the parser already guarantees it is not negative) exists for `total` stacks, otherwise
 // the correction message naming the valid pages.
 std::optional<std::string> ValidatePage(size_t total, int page);
+// Strips FNV's native menu row suffix " (<count>)" when count > 1 so listings and transfer notices do not repeat the
+// stack quantity as "Stimpak (10) x10".
+std::string StripRowQuantitySuffix(std::string_view label, int count);
+
 // Formats a published page as state only: filter (when not All), stack count, the page range when the listing spans
 // several pages, and the numbered stacks. It never explains how to use the actions.
 std::string FormatItemPage(ItemQueryType type, int page, size_t total, const std::vector<ListedItem> &items);

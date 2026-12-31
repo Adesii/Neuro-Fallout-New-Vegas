@@ -70,6 +70,7 @@ std::vector<ListedItem> ReadMenuItemPage(MenuItemEntryList &items, ItemQueryType
       name = UIUtils::GetTileString(row->tile);
     if (name.empty())
       name = GetFullName(item->pObject);
+    name = StripRowQuantitySuffix(name, item->iNumber);
     listed.push_back({GetItemIdentity(*item), std::move(name), item->iNumber, item->GetWorn(false)});
   }
   return listed;

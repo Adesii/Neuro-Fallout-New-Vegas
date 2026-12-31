@@ -140,6 +140,18 @@ std::optional<std::string> ValidatePage(size_t total, int page) {
   return std::nullopt;
 }
 
+std::string StripRowQuantitySuffix(std::string_view label, int count) {
+  if (count <= 1)
+    return std::string(label);
+  const std::string suffix = " (" + std::to_string(count) + ")";
+  if (label.size() <= suffix.size() || !label.ends_with(suffix))
+    return std::string(label);
+  std::string_view trimmed = label.substr(0, label.size() - suffix.size());
+  while (!trimmed.empty() && trimmed.back() == ' ')
+    trimmed.remove_suffix(1);
+  return trimmed.empty() ? std::string(label) : std::string(trimmed);
+}
+
 std::string FormatItemPage(ItemQueryType type, int page, size_t total, const std::vector<ListedItem> &items) {
   const size_t first = static_cast<size_t>(page) * kItemsPerPage;
   std::ostringstream context;

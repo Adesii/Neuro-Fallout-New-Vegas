@@ -188,3 +188,14 @@ TEST("inventory query help: names every accepted query type and says that type d
   }
   CHECK(help.find("defaults to All") != std::string::npos);
 }
+
+TEST("menu item label: strips redundant trailing FNV stack count suffix") {
+  CHECK_EQ(StripRowQuantitySuffix("Stimpak (10)", 10), std::string("Stimpak"));
+  CHECK_EQ(StripRowQuantitySuffix("Stimpak (2)", 2), std::string("Stimpak"));
+  CHECK_EQ(StripRowQuantitySuffix("9mm Pistol+ (3)", 3), std::string("9mm Pistol+"));
+  // Single items and non-matching parenthesized suffixes stay untouched.
+  CHECK_EQ(StripRowQuantitySuffix("Stimpak (1)", 1), std::string("Stimpak (1)"));
+  CHECK_EQ(StripRowQuantitySuffix("Stimpak (10)", 5), std::string("Stimpak (10)"));
+  CHECK_EQ(StripRowQuantitySuffix("Vault 101 Jumpsuit", 2), std::string("Vault 101 Jumpsuit"));
+  CHECK_EQ(StripRowQuantitySuffix(" (2)", 2), std::string(" (2)"));
+}
