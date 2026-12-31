@@ -28,17 +28,42 @@ CATALOG: dict[str, str] = {
     "static_crate": "000E50A1",  # HVEnclaveContainerStatic
     "pillar": "0006B256",  # PedWalkPillar01
     "hall_pillar": "000B39A8",  # EnclaveHallPillar01
-    # Items / consumables (ALCH / MISC)
-    "stimpak": "00015169",  # Stimpak
+    # Armor / equipment (ARMO)
+    "leather_armor": "00020423",  # ArmorLeather ("Leather Armor")
+    "metal_armor": "0003307F",  # ArmorMetal ("Metal Armor")
+    "combat_armor": "00020420",  # ArmorCombat ("Combat Armor")
+    # Aid / consumables (ALCH)
+    "stimpak": "00015169",  # Stimpak ("Stimpak")
     "nuka_cola": "0001519E",  # NukaCola ("Nuka-Cola")
     "sunset_sarsaparilla": "00103B1E",  # SSBottleFull ("Sunset Sarsaparilla")
     "purified_water": "000151A3",  # WaterPurified ("Purified Water")
+    "radaway": "00015167",  # RadAway ("RadAway")
+    "rad_x": "00015168",  # RadX ("Rad-X")
+    "jet": "00015164",  # Jet ("Jet")
+    "buffout": "00015163",  # Buffout ("Buffout")
+    "mentats": "00015165",  # Mentats ("Mentats")
+    "beer": "00015197",  # Beer ("Beer")
+    "whiskey": "00032C75",  # Whiskey ("Whiskey")
+    "gecko_steak": "000E2F65",  # NVGeckoSteak ("Gecko Steak")
+    "cram": "0008C552",  # Cram ("Cram")
+    "pork_n_beans": "0008C55E",  # PorkNBeans ("Pork N' Beans")
+    "fancy_lads": "0008C55A",  # FancyLadsSnackCakes ("Fancy Lads Snacks")
+    # Misc items (MISC)
     "bobby_pin": "0000000A",  # Lockpick ("Bobby Pin")
     "bottle_cap": "0000000F",  # Caps001 ("Bottle Cap")
+    "tin_can": "00022104",  # TinCan01 ("Tin Can")
+    "wonderglue": "0002210A",  # WonderGlue ("Wonderglue")
+    "duct_tape": "0013B2B2",  # DuctTape ("Duct Tape")
+    "wrench": "0005B6D0",  # Wrench01 ("Wrench")
+    "pencil": "0005B63C",  # Pencil01 ("Pencil")
+    "coffee_mug": "0003406C",  # CoffeeMug01 ("Coffee Mug")
+    "prewar_money": "00034067",  # PrewarMoney ("Pre-war Money")
     # Weapons & ammo (WEAP / AMMO)
-    "varmint_rifle": "0007EA24",  # WeapNVVarmintRifle
-    "9mm_pistol": "000E3778",  # WeapNV9mmPistol
-    "10mm_pistol": "0000434F",  # Weap10mmPistol
+    "varmint_rifle": "0007EA24",  # WeapNVVarmintRifle ("Varmint Rifle")
+    "9mm_pistol": "000E3778",  # WeapNV9mmPistol ("9mm Pistol")
+    "10mm_pistol": "0000434F",  # Weap10mmPistol ("10mm Pistol")
+    "caravan_shotgun": "000CD53A",  # WeapNVCaravanShotgun ("Caravan Shotgun")
+    "revolver_357": "0008F216",  # WeapNV357Revolver (".357 Magnum Revolver")
     "ammo_556": "00004240",  # Ammo556mm ("5.56mm Round")
     "ammo_9mm": "0008ED03",  # Ammo9mm ("9mm Round")
     "ammo_10mm": "00004241",  # Ammo10mm ("10mm Round")
@@ -46,7 +71,63 @@ CATALOG: dict[str, str] = {
     "gecko": "00167E79",  # VCrTier2GeckoMedNR ("Gecko")
     "mole_rat": "00167E85",  # VCrTier2MoleRatLargeNR ("Mole Rat")
     "radroach": "00167E61",  # VCrTier1RadroachMedNR ("Radroach")
+    # Tutorial messages (MESG)
+    "tutorial_sneak": "000ABC58",  # CGTutorialSneak ("Tutorial - Sneak")
+    "tutorial_vats": "00098747",  # CGTutorialVATS ("VATS")
 }
+
+# Verified FalloutNV.esm FULL display names for catalog items used in assertions.
+CATALOG_DISPLAY_NAMES: dict[str, str] = {
+    "metal_box": "Metal Box",
+    "footlocker": "Footlocker",
+    "crate": "Crate",
+    "leather_armor": "Leather Armor",
+    "metal_armor": "Metal Armor",
+    "combat_armor": "Combat Armor",
+    "stimpak": "Stimpak",
+    "nuka_cola": "Nuka-Cola",
+    "sunset_sarsaparilla": "Sunset Sarsaparilla",
+    "purified_water": "Purified Water",
+    "radaway": "RadAway",
+    "rad_x": "Rad-X",
+    "jet": "Jet",
+    "buffout": "Buffout",
+    "mentats": "Mentats",
+    "beer": "Beer",
+    "whiskey": "Whiskey",
+    "gecko_steak": "Gecko Steak",
+    "cram": "Cram",
+    "pork_n_beans": "Pork N' Beans",
+    "fancy_lads": "Fancy Lads Snacks",
+    "bobby_pin": "Bobby Pin",
+    "bottle_cap": "Bottle Cap",
+    "tin_can": "Tin Can",
+    "wonderglue": "Wonderglue",
+    "duct_tape": "Duct Tape",
+    "wrench": "Wrench",
+    "pencil": "Pencil",
+    "coffee_mug": "Coffee Mug",
+    "prewar_money": "Pre-war Money",
+    "varmint_rifle": "Varmint Rifle",
+    "9mm_pistol": "9mm Pistol",
+    "10mm_pistol": "10mm Pistol",
+    "caravan_shotgun": "Caravan Shotgun",
+    "revolver_357": ".357 Magnum Revolver",
+    "ammo_556": "5.56mm Round",
+    "ammo_9mm": "9mm Round",
+    "ammo_10mm": "10mm Round",
+    "gecko": "Gecko",
+    "mole_rat": "Mole Rat",
+    "radroach": "Radroach",
+}
+
+
+def catalog_item(alias: str) -> FixtureItem:
+    """Return a FixtureItem for a verified CATALOG alias."""
+    key = alias.lower()
+    if key not in CATALOG or key not in CATALOG_DISPLAY_NAMES:
+        raise KeyError(f"Unknown catalog item alias: {alias!r}")
+    return FixtureItem(form_id=CATALOG[key], display_name=CATALOG_DISPLAY_NAMES[key])
 
 
 def resolve_form(form_or_alias: str) -> str:

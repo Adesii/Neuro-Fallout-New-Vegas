@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
 
 from tools.e2e.bridge_client import PingResponse, SpawnResponse, TestBridgeClient
 from tools.e2e.config import E2EConfig, FixtureItem
 from tools.e2e.neuro_server import NeuroMockServer
 from tools.e2e.scene import SceneObject, build_scene, resolve_form
+
+
+@dataclass(frozen=True)
+class E2ECase:
+    name: str
+    fn: Callable[[E2EHarness], Awaitable[None]]
 
 
 class E2EHarness:

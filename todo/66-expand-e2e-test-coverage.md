@@ -26,24 +26,21 @@ Systematically audit existing `todo/to_verify/` items, `todo/archive/` items, an
    - **Validation rule:** Round-trip inspect and validate the generated `NVNM` binary layout directly against a real GECK-saved `Neuro_FNV_TestArena.esp` before loading in FNV.
 
 ## Candidate E2E suites to evaluate & build
-1. **Container & Pip-Boy inventory (`ContainerHandler`, `InventoryHandler`, `PipBoyHandler`):**
-   - Container partial-stack `loot_item` / `stow_away_item` (quantity clamping, `QuantityMenu`), >15-item pagination (`query_items` page 0/1), category filters (`Weapons`, `Consumerable`, `Misc`), invalid index rejection.
-   - Pip-Boy `open_inventory` → `query_own_items` → `equip_item` / `unequip_item` → `use_item` → `drop_item` (single & stacked `QuantityMenu`) → `close_pipboy`.
-2. **Idle pokes & periodic status reminders (`#06`, `#24`, `#40`):**
-   - Container open idle >6–10 s triggers container-specific idle poke and zero `## Status` reminders.
-   - Pip-Boy open idle triggers Pip-Boy idle poke and zero `## Status` reminders.
-3. **Combat, aim, LOS & VATS (`#34`, `#42`, `#55`, `#56`, `#57`, `#29`):**
-   - Spawn a creature/human target at ~10 m inside `NeuroTestBox`, give weapon + ammo via `console`, test `query_enemies`, `attack` (draw/reload gating, torso-node aim log check, hit feedback), unarmed `attack`, `stop_attack`, and `open_vats`.
-   - Spawn a static obstacle between player and target to test cover refusal without `approach` and walk-around with `approach: true`.
-4. **Navigation, doors & stuck recovery (`#25`, `#26`, `#48`, `#54`):**
-   - Spawn interactable objects / obstacles inside `NeuroTestBox` to test `move_to_object`, `stop_move`, `crouch_toggle`, and raycast/NavGrid obstacle detours.
-   - Optional Primm save test for `Walker map:` navmesh-chain completion without looping (`#54`).
-5. **Protocol & transport resilience (`#32`, `#49`):**
-   - Mid-walk WebSocket `disconnect()` → verify automatic reconnect, `FreshStatus`, and `ping.held_keys == 0`.
-   - `send_raw()` with UTF-8 action payloads, `speech_finished`, and unknown commands (`actions/reregister_all`) → verify connection stays alive.
-6. **Stubbed menus & closing (`#64`, `StubMenuHandler`):**
-   - Trigger stubbed menus / tutorial popups where scriptable and verify state-first opening + `close_*` clean exit.
-7. **Quests & course-change confirmation (`#04`, `#41`, `#50`, `#51`, `#52`):**
+1. **Container & Pip-Boy inventory (`ContainerHandler`, `InventoryHandler`, `PipBoyHandler`) — *(implemented, unverified live in FNV)*:**
+   - `tools/e2e/test_container_looting.py` (`container_looting.*`, 9 cases): basic/empty/stacked/half-stack/clamped-quantity/loot-all (6 verified live) + new `stow_item_full_and_partial`, `pagination_and_category_filter`, `invalid_index_and_page_rejected`.
+   - `tools/e2e/test_pipboy_inventory.py` (`pipboy_inventory.*`, 5 cases): `open_query_and_close`, `equip_and_unequip_weapon_and_armor`, `use_consumable_item`, `drop_single_and_stacked_item`, `pagination_over_15_items`.
+2. **Idle pokes & periodic status reminders (`#06`, `#24`, `#40`) — *(implemented, unverified live in FNV)*:**
+   - `tools/e2e/test_idle_and_reminders.py` (`idle_reminders.*`, 2 cases): container open & Pip-Boy open idle pokes with zero `## Status` reminders.
+3. **Combat, aim, LOS & VATS (`#34`, `#42`, `#55`, `#56`, `#57`, `#29`) — *(implemented, unverified live in FNV)*:**
+   - `tools/e2e/test_combat_and_vats.py` (`combat.*`, 6 cases): `query_enemies_and_ranged_kill`, `stop_attack_mid_engagement`, `unarmed_attack_closes_in_and_kills`, `cover_refuses_without_approach_and_walks_around`, `open_vats_queue_and_cancel`, `open_vats_queue_and_execute`.
+4. **Navigation, doors & stuck recovery (`#25`, `#26`, `#48`, `#54`) — *(Part 1 implemented, unverified live in FNV; Part 2 arena/Primm remaining)*:**
+   - `tools/e2e/test_navigation_and_stance.py` (`navigation.*`, 5 cases): `crouch_toggle_round_trip`, `query_and_search_nearby_objects`, `move_to_object_and_stop_move`, `move_to_object_reaches_target`, `obstacle_detour_around_cover`.
+   - Optional Primm save test for `Walker map:` navmesh-chain completion without looping (`#54`) + Part 2 `.esp` arena topology tests still to add.
+5. **Protocol & transport resilience (`#32`, `#49`) — *(implemented, unverified live in FNV)*:**
+   - `tools/e2e/test_protocol_resilience.py` (`protocol.*`, 2 cases): `disconnect_mid_walk_reconnects_cleanly`, `utf8_payload_speech_finished_and_unknown_command`.
+6. **Stubbed menus & closing (`#64`, `StubMenuHandler`) — *(implemented, unverified live in FNV)*:**
+   - `tools/e2e/test_stub_menus.py` (`stub_menus.*`, 3 cases): `sleep_wait_open_and_close` (`ShowSleepWaitMenu 0`), `tutorial_open_and_close` (`ShowTutorialMenu 000ABC58`), `lockpick_open_and_close` (locked `metal_box` + stacked tutorial handling).
+7. **Quests & course-change confirmation (`#04`, `#41`, `#50`, `#51`, `#52`) — *(not yet implemented)*:**
    - Against a standard multi-quest save (or scripted quest start), test `query_quests`, `do_current_quest`, `select_quest` confirmation decline/accept, and `move_to_object` interruption.
 
 ## Guidelines

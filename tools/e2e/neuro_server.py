@@ -20,6 +20,11 @@ NEARBY_LINE_RE = re.compile(
 ITEM_LINE_RE = re.compile(
     r"^- `(?P<index>\d+)` - (?P<name>.+?) x(?P<count>\d+)(?P<equipped> \(equipped\))?$"
 )
+ENEMY_LINE_RE = re.compile(
+    r"^- `(?P<id>\d+)` - \*\*(?P<disposition>[^*]+)\*\* - (?P<name>.+?) - health (?P<health>[^-]+?) - "
+    r"(?P<distance>[^-]+?) away - (?P<los>clear line of sight|no line of sight \(behind cover or a wall\))"
+    r"(?: - wielding (?P<weapon>.+?))?(?P<targeting> - targeting you)?$"
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,18 @@ class ListedItemEntry:
     name: str
     count: int
     equipped: bool = False
+
+
+@dataclass(frozen=True)
+class EnemyEntry:
+    id: int
+    disposition: str
+    name: str
+    health: str
+    distance: str
+    line_of_sight: bool
+    weapon: str = ""
+    targeting_player: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +102,28 @@ def parse_item_listing(text: str) -> list[ListedItemEntry]:
                 name=match.group("name").strip(),
                 count=int(match.group("count")),
                 equipped=bool(match.group("equipped")),
+            )
+        )
+    return entries
+
+
+def parse_enemies(text: str) -> list[EnemyEntry]:
+    """Parse `## Nearby enemies` markdown lines produced by CombatHandler::PrepareQueryEnemies."""
+    entries: list[EnemyEntry] = []
+    for raw_line in text.splitlines():
+        match = ENEMY_LINE_RE.match(raw_line.strip())
+        if not match:
+            continue
+        entries.append(
+            EnemyEntry(
+                id=int(match.group("id")),
+                disposition=match.group("disposition").strip(),
+                name=match.group("name").strip(),
+                health=match.group("health").strip(),
+                distance=match.group("distance").strip(),
+                line_of_sight=match.group("los") == "clear line of sight",
+                weapon=(match.group("weapon") or "").strip(),
+                targeting_player=bool(match.group("targeting")),
             )
         )
     return entries
@@ -373,6 +412,42 @@ class NeuroMockServer:
 
         desc = f"context(contains={contains!r}, any_of={needles!r}, silent={silent!r})"
         return await self.wait_for_event(matches, after_cursor=after_cursor, timeout=timeout, description=desc)
+
+    async def wait_for_force(
+        self,
+        *,
+        action_names: Iterable[str] | None = None,
+        state_contains: str | None = None,
+        after_cursor: int = 0,
+        timeout: float = 15.0,
+    ) -> SdkEvent:
+        required = set(action_names) if action_names is not None else set()
+
+        def matches(ev: SdkEvent) -> bool:
+            if ev.direction != "c2s" or ev.command != "actions/force":
+                return False
+            data = ev.payload.get("data", {})
+            if not isinstance(data, dict):
+                return False
+            offered = set(str(n) for n in (data.get("action_names") or []))
+            if required and not required.issubset(offered):
+                return False
+            if state_contains is not None and state_contains not in str(data.get("state") or ""):
+                return False
+            return True
+
+        desc = f"actions/force(action_names={sorted(required)!r}, state_contains={state_contains!r})"
+        return await self.wait_for_event(matches, after_cursor=after_cursor, timeout=timeout, description=desc)
+
+    def contexts_since(self, cursor: int = 0) -> list[tuple[bool, str]]:
+        """Return `(silent, message)` pairs for all game-to-server `context` events after `cursor`."""
+        out: list[tuple[bool, str]] = []
+        for ev in self.events_since(cursor):
+            if ev.direction == "c2s" and ev.command == "context":
+                data = ev.payload.get("data", {})
+                if isinstance(data, dict):
+                    out.append((bool(data.get("silent")), str(data.get("message", ""))))
+        return out
 
     async def call_action(
         self,

@@ -35,9 +35,19 @@ python3 -m tools.e2e.run --save e2e_empty_box
 ```
 
 Optional flags:
+- `--list` — print all available E2E test cases (with optional `--filter`) without connecting to FNV.
+- `--filter <substring>` — run only matching suites or cases (e.g. `--filter container_looting`, `--filter pipboy`, `--filter combat`, `--filter navigation`, `--filter idle_reminders`, `--filter protocol`, `--filter stub_menus`).
 - `--log /path/to/neuro-fnv.log` — attach `neuro-fnv.log` excerpts automatically on failures.
-- `--filter basic_loot` — run only matching test case names.
 - `--config tools/e2e/fixtures/looting.local.json` — optional JSON overrides (copy from `tools/e2e/fixtures/looting.example.json`).
+
+### Available suites (32 cases, all using `e2e_empty_box`)
+- `container_looting.*` (9): single/empty/stacked/half-stack/clamped-quantity/loot-all, partial & full `stow_away_item`, >15-item pagination + category filters, invalid index/page rejection.
+- `pipboy_inventory.*` (5): open/filter/close, weapon & armor equip/unequip, aid `use_item`, single & stacked `drop_item`, >15-item pagination.
+- `idle_reminders.*` (2): container & Pip-Boy idle pokes with zero `## Status` reminders (`#06`, `#24`, `#40`).
+- `navigation.*` (5): `crouch_toggle` round-trip, `query_nearby` + `search_nearby`, `move_to_object` + `stop_move`, reach target, Havok cover obstacle detour (`#45`, `#48`).
+- `combat.*` (6): `query_enemies` + ranged kill, `stop_attack`, unarmed approach + kill (`#42`), cover refusal + `approach: true` (`#55`), VATS queue + cancel, VATS queue + execute.
+- `protocol.*` (2): mid-walk WebSocket disconnect + zero stuck keys + auto-reconnect `FreshStatus` (`#32`, `#49`), S2C `speech_finished` + unknown command + UTF-8 action payload (`#49`).
+- `stub_menus.*` (3): `ShowSleepWaitMenu 0` (`close_sleep_wait`), `ShowTutorialMenu` (`close_tutorial`, `#64`), locked container `LockPickMenu` + stacked tutorial handling (`close_lockpick`).
 
 Run the offline Python harness unit tests (no FNV required):
 

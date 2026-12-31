@@ -11,8 +11,25 @@ import time
 import traceback
 
 from tools.e2e.config import E2EConfig, load_config
-from tools.e2e.harness import E2EHarness
-from tools.e2e.test_container_looting import CASES, E2ECase
+from tools.e2e.harness import E2ECase, E2EHarness
+from tools.e2e.test_combat_and_vats import CASES as COMBAT_CASES
+from tools.e2e.test_container_looting import CASES as CONTAINER_CASES
+from tools.e2e.test_idle_and_reminders import CASES as IDLE_CASES
+from tools.e2e.test_navigation_and_stance import CASES as NAV_CASES
+from tools.e2e.test_pipboy_inventory import CASES as PIPBOY_CASES
+from tools.e2e.test_protocol_resilience import CASES as PROTOCOL_CASES
+from tools.e2e.test_stub_menus import CASES as STUB_MENU_CASES
+
+
+CASES: list[E2ECase] = [
+    *CONTAINER_CASES,
+    *PIPBOY_CASES,
+    *IDLE_CASES,
+    *NAV_CASES,
+    *COMBAT_CASES,
+    *PROTOCOL_CASES,
+    *STUB_MENU_CASES,
+]
 
 
 async def _run_suite(config: E2EConfig, name_filter: str | None, connect_timeout: float) -> int:
@@ -94,7 +111,12 @@ def main(argv: list[str] | None = None) -> int:
         "--filter",
         dest="name_filter",
         default=None,
-        help="Optional case-insensitive substring filter for test case names.",
+        help="Optional case-insensitive substring filter for test case names (e.g. pipboy, combat, container_looting).",
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List all available E2E test cases (respecting --filter) and exit without connecting to FNV.",
     )
     parser.add_argument(
         "--connect-timeout",
@@ -103,6 +125,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Seconds to wait for FNV TestBridge + NeuroSDK WebSocket connection (default: 45).",
     )
     args = parser.parse_args(argv)
+
+    if args.list:
+        selected = [c for c in CASES if not args.name_filter or args.name_filter.lower() in c.name.lower()]
+        for case in selected:
+            doc = (case.fn.__doc__ or "").strip().splitlines()[0] if case.fn.__doc__ else ""
+            print(f"{case.name}" + (f"  - {doc}" if doc else ""))
+        print(f"\n{len(selected)} test case(s) listed ({len(CASES)} total).")
+        return 0
 
     if args.config is not None:
         if not args.config.is_file():
