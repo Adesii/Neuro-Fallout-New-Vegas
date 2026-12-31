@@ -1,4 +1,5 @@
 #include "CombatHandler.hpp"
+#include "Debug/TestBridge.hpp"
 #include "Debug/WalkerOverlay.hpp"
 #include "Debug/WalkerProbe.hpp"
 #include "GameplayHandler.hpp"
@@ -42,6 +43,12 @@ void MessageHandler(NVSEMessagingInterface::Message *msg) {
   switch (msg->type) {
   case NVSEMessagingInterface::kMessage_ExitGame:
   case NVSEMessagingInterface::kMessage_ExitGame_Console:
+    TestBridge::Shutdown();
+    GameplayHandler::SetReady(false);
+    if (g_neuroSDK)
+      g_neuroSDK->ResetAutomation();
+    Walker::ResetDebug();
+    break;
   case NVSEMessagingInterface::kMessage_ExitToMainMenu:
     GameplayHandler::SetReady(false);
     if (g_neuroSDK)
@@ -58,6 +65,7 @@ void MessageHandler(NVSEMessagingInterface::Message *msg) {
     GameplayHandler::SetReady(msg->data != nullptr);
     if (g_neuroSDK && msg->data != nullptr)
       g_neuroSDK->RequestGreeting();
+    TestBridge::OnPostLoadGame(msg->data != nullptr);
     break;
   case NVSEMessagingInterface::kMessage_NewGame:
     if (g_neuroSDK)
@@ -74,6 +82,7 @@ void MessageHandler(NVSEMessagingInterface::Message *msg) {
 #endif
     break;
   case NVSEMessagingInterface::kMessage_MainGameLoop:
+    TestBridge::Update();
     WalkerOverlay::Update();
     if (g_neuroSDK)
       g_neuroSDK->MainLoop();
@@ -144,6 +153,7 @@ extern "C" NEURO_FNV_EXPORT bool NVSEPlugin_Load(NVSEInterface *nvse) {
 
 #if RUNTIME
   if (!nvse->isEditor) {
+    TestBridge::Initialize();
     if (!NeuroSDK::GetSingleton().Initialize())
       _MESSAGE("Failed to initialize NeuroSDK transport.");
     else

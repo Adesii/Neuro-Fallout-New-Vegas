@@ -69,6 +69,7 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 57 | [Fix hit feedback while attacking (hits and misses)](to_verify/57-attack-hit-feedback.md) (outgoing `OnHit` + shot/flight tracking in `src/Combat/HitFeedback.*`, `StopReason::Missing`, zero-damage distinction, bystander callouts) | Combat |
 | 58 | [Replace the main menu flow with a C++ handler](to_verify/58-cpp-main-menu-flow.md) (`StartMenuHandler` + engine-free `StartMenuPolicy` for automatic Continue/New Game, confirmation, and startup popups; triple-guarded against in-game Pause menu; `NeuroMainMenuScript.gek` retired — ESM rebuild still needed) | Menus |
 | 64 | [Fix TutorialMenu closing (`close_tutorial` fails to find/use exit control)](to_verify/64-fix-tutorial-menu-closing.md) (`UIUtils::GetMenuByType` fixing upstream JG `0xA09030` `TileMenu*`/`Menu*` bug across all 12 stubbed menus + `LoveTester`, top-menu priority in `StubMenuHandler`, and `UIUtils::FindControl` path/name/ID fallback + diagnostics) | Menus (bug) |
+| 65 | [Deterministic in-game E2E test suite (Tier 3 isolated fixtures + direct Neuro-SDK server)](to_verify/65-deterministic-e2e-test-suite.md) (opt-in `NEURO_FNV_E2E_PORT` loopback `TestBridge` + `TestBridgeProtocol` host tests + `tools/e2e/` Python mock Neuro-SDK server & 4-case chest looting suite) | Tooling / Testing |
 
 ## Archive
 

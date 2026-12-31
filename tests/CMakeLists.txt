@@ -42,6 +42,7 @@ add_executable(neuro_fnv_tests
     QuestFollowLogicTests.cpp
     QuestListingTests.cpp
     OverlayMathTests.cpp
+    TestBridgeProtocolTests.cpp
     RouteDebugTests.cpp
     PathProbeTests.cpp
     NavGridTests.cpp
@@ -79,6 +80,7 @@ add_executable(neuro_fnv_tests
     "${REPO}/src/Movement/NavGrid.cpp"
     "${REPO}/src/Movement/NavChain.cpp"
     "${REPO}/src/Debug/OverlayMath.cpp"
+    "${REPO}/src/Debug/TestBridgeProtocol.cpp"
     "${REPO}/src/Context/Distance.cpp"
     "${REPO}/src/Menus/PopupPolicy.cpp"
     "${REPO}/src/Menus/StartMenuPolicy.cpp"

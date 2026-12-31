@@ -19,3 +19,6 @@ build
 
 # Python bytecode from tools/*.py.
 __pycache__/
+
+# Local E2E fixture configs (machine-specific saves/log paths).
+/tools/e2e/fixtures/*.local.json

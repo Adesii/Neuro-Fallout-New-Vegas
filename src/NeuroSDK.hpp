@@ -24,6 +24,7 @@ public:
   void RegisterCommands(NVSEInterface *nvse);
   // A game was loaded or started: the greeting is owed again (sent silent once the player exists).
   void RequestGreeting() { greetingPending = true; }
+  bool IsConnected() const { return connectionReady; }
 
   static std::string GetCharacterDisplayName();
 

@@ -9,5 +9,9 @@ namespace Menus::StartMenuHandler {
 bool Process();
 std::string DescribeStatus();
 void Reset();
+// Opt-in test harness control: suppresses automatic Continue/New clicks on the title screen while keeping
+// title-screen gameplay blocking intact. Defaults to true in normal play.
+void SetAutoEnabled(bool enabled);
+bool IsAutoEnabled();
 
 } // namespace Menus::StartMenuHandler

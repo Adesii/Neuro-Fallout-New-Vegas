@@ -22,6 +22,7 @@ ScopedState::Delay g_actionDelay;
 ScopedState::Observation g_stateObservation;
 ScopedState::Observation g_popupObservation;
 ScopedState::Observation g_unhandledPopupObservation;
+bool g_autoEnabled = true;
 
 bool IsContainerVisible(Tile *tile) {
   if (!tile)
@@ -278,11 +279,24 @@ void Reset() {
   g_unhandledPopupObservation.Reset();
 }
 
+void SetAutoEnabled(bool enabled) {
+  g_autoEnabled = enabled;
+  g_actionDelay.Reset();
+  g_stateObservation.Reset();
+}
+
+bool IsAutoEnabled() { return g_autoEnabled; }
+
 bool Process() {
   auto *menu = StartMenu::Get();
   if (!IsTitleScreen(menu)) {
     Reset();
     return false;
+  }
+
+  if (!g_autoEnabled) {
+    g_actionDelay.Reset();
+    return true;
   }
 
   if (Interface::IsLoadingMenuVisible() || Menu::IsMenuVisible(Interface::Loading)) {
