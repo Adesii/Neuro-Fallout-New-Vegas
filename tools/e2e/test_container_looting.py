@@ -242,9 +242,116 @@ async def test_loot_all(harness: E2EHarness) -> None:
     await harness.assert_clean_input()
 
 
+async def test_loot_half_stack(harness: E2EHarness) -> None:
+    """Spawn a stack of 10+, loot half via optional quantity, and verify exact split between chest and player."""
+    cfg = harness.config.looting
+    total = max(10, cfg.stacked_count)
+    take = total // 2
+    remaining = total - take
+    fixture_items = [(cfg.primary_item, total)]
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, fixture_items)
+
+    listed = parse_item_listing(opened_msg)
+    _assert_items_match(listed, fixture_items)
+
+    target_index = _find_item_index(listed, cfg.primary_item)
+    before_loot = harness.neuro.cursor()
+    loot_res = await harness.neuro.call_action("loot_item", {"index": target_index, "quantity": take})
+    if not loot_res.success:
+        raise AssertionError(f"loot_item(index={target_index}, quantity={take}) failed: {loot_res.message}")
+
+    transfer_ev = await harness.neuro.wait_for_context(
+        contains="## Container transfer",
+        silent=True,
+        after_cursor=before_loot,
+        timeout=25.0,
+    )
+    transfer_msg = str(transfer_ev.payload["data"]["message"])
+    expected_transfer = f"Looted {cfg.primary_item.display_name} x{take}."
+    if expected_transfer.lower() not in transfer_msg.lower():
+        raise AssertionError(f"Expected {expected_transfer!r} in transfer context, got: {transfer_msg!r}")
+
+    # Confirm the remaining half stayed in the chest and the looted half arrived in player inventory.
+    before_query = harness.neuro.cursor()
+    q_chest = await harness.neuro.call_action("query_items", {"index": 0})
+    if not q_chest.success:
+        raise AssertionError(f"query_items failed: {q_chest.message}")
+    chest_ctx = await harness.neuro.wait_for_context(
+        contains="## Container contents",
+        silent=True,
+        after_cursor=before_query,
+        timeout=10.0,
+    )
+    chest_items = parse_item_listing(str(chest_ctx.payload["data"]["message"]))
+    _assert_items_match(chest_items, [(cfg.primary_item, remaining)])
+
+    before_own = harness.neuro.cursor()
+    q_own = await harness.neuro.call_action("query_own_items", {"index": 0})
+    if not q_own.success:
+        raise AssertionError(f"query_own_items failed: {q_own.message}")
+    own_ctx = await harness.neuro.wait_for_context(
+        contains="## Your inventory",
+        silent=True,
+        after_cursor=before_own,
+        timeout=10.0,
+    )
+    own_items = parse_item_listing(str(own_ctx.payload["data"]["message"]))
+    _assert_items_match(own_items, [(cfg.primary_item, take)])
+
+    await _close_container_and_verify(harness)
+    await harness.assert_clean_input()
+
+
+async def test_loot_quantity_exceeds_stack(harness: E2EHarness) -> None:
+    """Requesting a quantity larger than the stack clamps to the whole stack without error."""
+    cfg = harness.config.looting
+    total = max(6, cfg.stacked_count)
+    requested = total * 5
+    fixture_items = [(cfg.primary_item, total)]
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, fixture_items)
+
+    listed = parse_item_listing(opened_msg)
+    _assert_items_match(listed, fixture_items)
+
+    target_index = _find_item_index(listed, cfg.primary_item)
+    before_loot = harness.neuro.cursor()
+    loot_res = await harness.neuro.call_action("loot_item", {"index": target_index, "quantity": requested})
+    if not loot_res.success:
+        raise AssertionError(f"loot_item(index={target_index}, quantity={requested}) failed: {loot_res.message}")
+
+    transfer_ev = await harness.neuro.wait_for_context(
+        contains="## Container transfer",
+        silent=True,
+        after_cursor=before_loot,
+        timeout=25.0,
+    )
+    transfer_msg = str(transfer_ev.payload["data"]["message"])
+    expected_transfer = f"Looted {cfg.primary_item.display_name} x{total}."
+    if expected_transfer.lower() not in transfer_msg.lower():
+        raise AssertionError(f"Expected {expected_transfer!r} in transfer context, got: {transfer_msg!r}")
+
+    before_query = harness.neuro.cursor()
+    q_chest = await harness.neuro.call_action("query_items", {"index": 0})
+    if not q_chest.success:
+        raise AssertionError(f"query_items failed: {q_chest.message}")
+    chest_ctx = await harness.neuro.wait_for_context(
+        contains="## Container contents",
+        silent=True,
+        after_cursor=before_query,
+        timeout=10.0,
+    )
+    if "Empty." not in str(chest_ctx.payload["data"]["message"]):
+        raise AssertionError(f"Expected empty chest after clamped loot, got: {chest_ctx.payload['data']['message']!r}")
+
+    await _close_container_and_verify(harness)
+    await harness.assert_clean_input()
+
+
 CASES: list[E2ECase] = [
     E2ECase("container_looting.basic_loot_single_item", test_basic_loot_single_item),
     E2ECase("container_looting.empty_container", test_empty_container),
     E2ECase("container_looting.stacked_item_quantity_menu", test_loot_stacked_item_quantity_menu),
+    E2ECase("container_looting.loot_half_stack", test_loot_half_stack),
+    E2ECase("container_looting.loot_quantity_exceeds_stack", test_loot_quantity_exceeds_stack),
     E2ECase("container_looting.loot_all", test_loot_all),
 ]

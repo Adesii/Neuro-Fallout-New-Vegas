@@ -9,11 +9,12 @@
 namespace Inventory {
 namespace {
 
-// A whole stack reaches its maximum in at most this many visible steps, keeping
-// large ammunition stacks well inside the executors' timeouts.
+// A transfer reaches its target amount in at most this many visible steps, keeping large ammunition stacks well inside
+// the executors' timeouts.
 constexpr int kMaxAdjustSteps = 30;
 
 // Control IDs from quantity_menu.xml and QuantityMenu::HandleClick (0x007ABE40 in FalloutNV.exe 1.4.0.525).
+constexpr int kDecreaseArrowId = 1;
 constexpr int kIncreaseArrowId = 2;
 constexpr int kOkButtonId = 4;
 constexpr int kCancelButtonId = 5;
@@ -54,10 +55,13 @@ void CancelQuantity(QuantityMenu &menu) {
   ClickQuantityControl(menu, menu.tile3C, "NOGLOW_BRANCH/QM_MainRect/QM_CancelButton", kCancelButtonId);
 }
 
-QuantityStep AdvanceWholeStack(QuantityMenu &menu, int count) {
+QuantityStep AdvanceQuantity(QuantityMenu &menu, int stackCount, int targetQuantity) {
+  if (stackCount < 1 || targetQuantity < 1 || targetQuantity > stackCount)
+    return QuantityStep::Failed;
+
   auto *maximum = menu.tile28 ? menu.tile28->GetValue(kTileValue_user0) : nullptr;
-  if (!maximum || static_cast<int>(std::lround(maximum->num)) != count) {
-    _WARNING("QuantityPrompt: max mismatch (expected=%d, tile28=%p, user0=%.2f).", count,
+  if (!maximum || static_cast<int>(std::lround(maximum->num)) != stackCount) {
+    _WARNING("QuantityPrompt: max mismatch (expected=%d, tile28=%p, user0=%.2f).", stackCount,
              static_cast<void *>(menu.tile28), maximum ? maximum->num : -1.0f);
     return QuantityStep::Mismatch;
   }
@@ -69,10 +73,10 @@ QuantityStep AdvanceWholeStack(QuantityMenu &menu, int count) {
     return QuantityStep::Failed;
   }
 
-  if (*selected < count) {
-    // Several native arrow clicks per step; the amount is re-read after each click.
-    const int clicks = std::max(1, (count + kMaxAdjustSteps - 1) / kMaxAdjustSteps);
-    for (int click = 0; click < clicks && *selected < count; ++click) {
+  const int stepBudget = std::max(1, (stackCount + kMaxAdjustSteps - 1) / kMaxAdjustSteps);
+  if (*selected < targetQuantity) {
+    const int clicks = std::min(targetQuantity - *selected, stepBudget);
+    for (int click = 0; click < clicks && *selected < targetQuantity; ++click) {
       if (!ClickQuantityControl(menu, menu.tile30, "NOGLOW_BRANCH/QM_MainRect/QM_IncreaseArrow", kIncreaseArrowId))
         return QuantityStep::Failed;
       selected = ReadSelectedAmount(menu);
@@ -82,14 +86,23 @@ QuantityStep AdvanceWholeStack(QuantityMenu &menu, int count) {
     return QuantityStep::Adjusting;
   }
 
-  if (*selected != count) {
-    _WARNING("QuantityPrompt: selected amount %d exceeded expected %d.", *selected, count);
-    return QuantityStep::Failed;
+  if (*selected > targetQuantity) {
+    const int clicks = std::min(*selected - targetQuantity, stepBudget);
+    for (int click = 0; click < clicks && *selected > targetQuantity; ++click) {
+      if (!ClickQuantityControl(menu, menu.tile2C, "NOGLOW_BRANCH/QM_MainRect/QM_DecreaseArrow", kDecreaseArrowId))
+        return QuantityStep::Failed;
+      selected = ReadSelectedAmount(menu);
+      if (!selected)
+        return QuantityStep::Failed;
+    }
+    return QuantityStep::Adjusting;
   }
 
   if (!ClickQuantityControl(menu, menu.tile38, "NOGLOW_BRANCH/QM_MainRect/QM_OKButton", kOkButtonId))
     return QuantityStep::Failed;
   return QuantityStep::Confirmed;
 }
+
+QuantityStep AdvanceWholeStack(QuantityMenu &menu, int count) { return AdvanceQuantity(menu, count, count); }
 
 } // namespace Inventory

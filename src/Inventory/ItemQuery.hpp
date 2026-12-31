@@ -20,6 +20,11 @@ bool ParseItemQuery(const Actions::ActionData &data, int &page, ItemQueryType &t
 Actions::Json::JsonSchema BuildItemQuerySchema();
 bool ParseItemIndex(const Actions::ActionData &data, int &index, std::string &error);
 Actions::Json::JsonSchema BuildItemIndexSchema();
+bool ParseItemTransfer(const Actions::ActionData &data, int &index, std::optional<int> &quantity, std::string &error);
+Actions::Json::JsonSchema BuildItemTransferSchema();
+// Resolves an optional requested quantity against a stack's live count: omitted or >= stackCount transfers the whole
+// stack without error; otherwise transfers the requested positive count.
+int ResolveTransferQuantity(int stackCount, std::optional<int> requested);
 
 // A "Query types: ..." sentence built from the same table the schema and the parser use, so it cannot drift from what
 // is accepted. Currently unused: listings carry state only, and how to query belongs in the action descriptions.

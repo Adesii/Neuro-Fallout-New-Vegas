@@ -39,12 +39,16 @@ constexpr auto kTransferTimeout = std::chrono::seconds(60);
 struct Transfer {
   Inventory::ItemIdentity identity;
   std::string name;
-  int count = 0;
+  int stackCount = 0;        // stack size when accepted
+  int targetCount = 0;       // resolved amount to move (1..stackCount)
+  int lastObservedCount = 0; // remaining source stack count before the next click/prompt
   bool stow = false;
   bool all = false;
   enum class Phase { Select, Click, Confirm, Observe } phase = Phase::Select;
   ScopedState::StepTimer timer; // counts only while the container or its quantity prompt owns the controls
   Clock::time_point nextStepAt{};
+
+  int ExpectedRemaining() const { return stackCount - targetCount; }
 };
 
 // An accepted query whose listing could not be sent yet; the send is retried instead of silently leaving the old
@@ -170,7 +174,7 @@ void FinishTransfer() {
   const std::string context = transfer.all
                                   ? "## Container loot\nTake All completed; the container is empty."
                                   : "## Container transfer\n" + std::string(transfer.stow ? "Stowed " : "Looted ") +
-                                        transfer.name + " x" + std::to_string(transfer.count) + ".";
+                                        transfer.name + " x" + std::to_string(transfer.targetCount) + ".";
   NeuroSDK::SendContext(context.c_str(), true);
   g_transfers.pop_front();
 }
@@ -207,7 +211,8 @@ void AdvanceTransfer() {
     auto *quantity = Inventory::ActiveQuantityMenu();
     if (!quantity)
       return;
-    switch (Inventory::AdvanceWholeStack(*quantity, transfer.count)) {
+    const int neededNow = transfer.lastObservedCount - transfer.ExpectedRemaining();
+    switch (Inventory::AdvanceQuantity(*quantity, transfer.lastObservedCount, neededNow)) {
     case Inventory::QuantityStep::Adjusting:
       transfer.nextStepAt = now + Inventory::kQuantityStepDelay;
       return;
@@ -248,14 +253,35 @@ void AdvanceTransfer() {
     return;
   }
   if (transfer.phase == Transfer::Phase::Observe || transfer.phase == Transfer::Phase::Confirm) {
+    const int expectedRemaining = transfer.ExpectedRemaining();
     if (!row) {
+      if (expectedRemaining == 0)
+        FinishTransfer();
+      else
+        StopTransfers("The stack disappeared instead of completing the requested partial transfer.");
+      return;
+    }
+    const int liveCount = row->object->iNumber;
+    if (liveCount == expectedRemaining) {
       FinishTransfer();
       return;
     }
-    // A partial transfer is not success for a whole-stack request.
-    if (row->object->iNumber != transfer.count) {
-      StopTransfers("The stack changed without completing the whole-stack transfer.");
+    if (liveCount > transfer.lastObservedCount) {
+      StopTransfers("The stack grew unexpectedly before the transfer could be confirmed.");
       return;
+    }
+    if (liveCount < expectedRemaining) {
+      StopTransfers("More items were moved than requested.");
+      return;
+    }
+    // On small stacks below FNV's quantity prompt threshold, a single click moves one item at a time.
+    if (liveCount < transfer.lastObservedCount) {
+      if (transfer.phase == Transfer::Phase::Observe) {
+        StopTransfers("The stack changed without reaching the confirmed transfer quantity.");
+        return;
+      }
+      transfer.lastObservedCount = liveCount;
+      transfer.phase = Transfer::Phase::Select;
     }
     return;
   }
@@ -285,7 +311,7 @@ void AdvanceTransfer() {
     return;
   }
   if (transfer.phase == Transfer::Phase::Select) {
-    if (row->object->iNumber != transfer.count) {
+    if (row->object->iNumber != transfer.lastObservedCount) {
       StopTransfers("The listed stack quantity changed before it could be selected.");
       return;
     }
@@ -298,7 +324,7 @@ void AdvanceTransfer() {
     StopTransfers("The selected item is not visible or actionable after scrolling.");
     return;
   }
-  if (list.GetSelectedTile() != row->tile || row->object->iNumber != transfer.count) {
+  if (list.GetSelectedTile() != row->tile || row->object->iNumber != transfer.lastObservedCount) {
     StopTransfers("The visible item selection changed before transfer.");
     return;
   }
@@ -457,7 +483,7 @@ Actions::PreparedAction PrepareQuery(bool own, int page, Inventory::ItemQueryTyp
       revalidate);
 }
 
-Actions::PreparedAction PrepareTransfer(bool stow, int index) {
+Actions::PreparedAction PrepareTransfer(bool stow, int index, std::optional<int> requestedQuantity) {
   const uint64_t session = g_session;
   auto &listing = Listing(stow);
   if (auto error = ValidateSession(session))
@@ -472,9 +498,10 @@ Actions::PreparedAction PrepareTransfer(bool stow, int index) {
              : "Index is not in the last container listing. Call query_items first; only the first 15 indexes are "
                "listed on opening.");
   const auto identity = item->identity;
-  const int count = item->count;
+  const int stackCount = item->count;
+  const int targetCount = Inventory::ResolveTransferQuantity(stackCount, requestedQuantity);
   const uint64_t revision = listing.Revision();
-  auto revalidate = [session, stow, index, revision, identity, count]() -> std::optional<std::string> {
+  auto revalidate = [session, stow, index, revision, identity, stackCount]() -> std::optional<std::string> {
     if (auto error = ValidateSession(session))
       return error;
     auto &listing = Listing(stow);
@@ -486,7 +513,7 @@ Actions::PreparedAction PrepareTransfer(bool stow, int index) {
     auto *live = FindLive(stow, identity);
     if (!live)
       return "That stack is no longer available or cannot be identified uniquely. Query items again.";
-    if (live->object->iNumber != count)
+    if (live->object->iNumber != stackCount)
       return "That stack's quantity changed. Query items again before transferring it.";
     if (std::any_of(g_transfers.begin(), g_transfers.end(), [](const Transfer &transfer) { return transfer.all; }))
       return "Loot all is already in progress. Wait for it to finish.";
@@ -496,9 +523,14 @@ Actions::PreparedAction PrepareTransfer(bool stow, int index) {
     return Actions::PreparedAction::Failure(*error);
   const std::string name = item->name;
   return Actions::PreparedAction::Success(
-      [stow, index, identity, name, count] {
+      [stow, index, identity, name, stackCount, targetCount] {
         Listing(stow).Consume(index);
-        g_transfers.push_back({.identity = identity, .name = name, .count = count, .stow = stow});
+        g_transfers.push_back({.identity = identity,
+                               .name = name,
+                               .stackCount = stackCount,
+                               .targetCount = targetCount,
+                               .lastObservedCount = stackCount,
+                               .stow = stow});
       },
       revalidate);
 }

@@ -117,6 +117,51 @@ Actions::Json::JsonSchema BuildItemIndexSchema() {
   return schema;
 }
 
+bool ParseItemTransfer(const Actions::ActionData &data, int &index, std::optional<int> &quantity, std::string &error) {
+  if (!data.IsObject()) {
+    error = "Expected an object with a one-based item index and optional positive quantity.";
+    return false;
+  }
+  if (!data.HasProperty("index") || !data.GetPositiveInteger("index", index, error)) {
+    if (error.empty())
+      error = "index must be a one-based item index of at least 1.";
+    return false;
+  }
+
+  quantity.reset();
+  if (data.Size() == 1)
+    return true;
+  if (data.Size() != 2 || !data.HasProperty("quantity")) {
+    error = "Expected only index and optional quantity fields; unexpected fields are not allowed.";
+    return false;
+  }
+
+  int parsedQuantity = 0;
+  if (!data.GetPositiveInteger("quantity", parsedQuantity, error))
+    return false;
+  quantity = parsedQuantity;
+  return true;
+}
+
+Actions::Json::JsonSchema BuildItemTransferSchema() {
+  auto schema = Actions::Json::JsonSchema::Object();
+  auto index = Actions::Json::JsonSchema::Integer();
+  index.Minimum(1);
+  schema.Property("index", std::move(index), true);
+  auto quantity = Actions::Json::JsonSchema::Integer();
+  quantity.Minimum(1);
+  schema.Property("quantity", std::move(quantity), false);
+  return schema;
+}
+
+int ResolveTransferQuantity(int stackCount, std::optional<int> requested) {
+  if (stackCount <= 0)
+    return 0;
+  if (!requested || *requested >= stackCount)
+    return stackCount;
+  return std::max(1, *requested);
+}
+
 std::string QueryTypesHelp() {
   std::string names;
   for (const auto candidate : kQueryTypes) {

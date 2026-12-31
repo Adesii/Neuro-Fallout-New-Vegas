@@ -28,6 +28,8 @@ from tools.e2e.test_container_looting import (
     test_basic_loot_single_item,
     test_empty_container,
     test_loot_all,
+    test_loot_half_stack,
+    test_loot_quantity_exceeds_stack,
     test_loot_stacked_item_quantity_menu,
 )
 
@@ -290,8 +292,14 @@ class _SimulatedGame:
                     assert self.active_container_ref is not None
                     _, items = self.spawned_containers[self.active_container_ref]
                     idx = int(params["index"]) - 1
-                    item_name, count = items.pop(idx)
-                    self.player_items.append((item_name, count))
+                    item_name, stack_count = items[idx]
+                    requested = params.get("quantity")
+                    move_count = stack_count if requested is None or int(requested) >= stack_count else int(requested)
+                    if move_count == stack_count:
+                        items.pop(idx)
+                    else:
+                        items[idx] = (item_name, stack_count - move_count)
+                    self.player_items.append((item_name, move_count))
                     await send(
                         {"command": "action/result", "game": "Fallout: New Vegas", "data": {"id": aid, "success": True, "message": ""}}
                     )
@@ -299,7 +307,7 @@ class _SimulatedGame:
                         {
                             "command": "context",
                             "game": "Fallout: New Vegas",
-                            "data": {"message": f"## Container transfer\nLooted {item_name} x{count}.", "silent": True},
+                            "data": {"message": f"## Container transfer\nLooted {item_name} x{move_count}.", "silent": True},
                         }
                     )
                 elif name == "loot_all":
@@ -414,6 +422,8 @@ class HarnessLoopbackTests(unittest.IsolatedAsyncioTestCase):
                 await test_basic_loot_single_item(harness)
                 await test_empty_container(harness)
                 await test_loot_stacked_item_quantity_menu(harness)
+                await test_loot_half_stack(harness)
+                await test_loot_quantity_exceeds_stack(harness)
                 await test_loot_all(harness)
             finally:
                 await harness.stop()

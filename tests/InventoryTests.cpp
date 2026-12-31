@@ -199,3 +199,46 @@ TEST("menu item label: strips redundant trailing FNV stack count suffix") {
   CHECK_EQ(StripRowQuantitySuffix("Vault 101 Jumpsuit", 2), std::string("Vault 101 Jumpsuit"));
   CHECK_EQ(StripRowQuantitySuffix(" (2)", 2), std::string(" (2)"));
 }
+
+TEST("item transfer: optional positive quantity with no maximum and whole-stack clamping") {
+  auto parse = [](const std::string &json, int &index, std::optional<int> &quantity, std::string &error) {
+    auto data = Actions::ActionData::Parse(json, error);
+    return data && ParseItemTransfer(*data, index, quantity, error);
+  };
+
+  int index = 0;
+  std::optional<int> quantity;
+  std::string error;
+
+  REQUIRE(parse(R"({"index":2})", index, quantity, error));
+  CHECK_EQ(index, 2);
+  CHECK(!quantity.has_value());
+
+  REQUIRE(parse(R"({"index":1,"quantity":5})", index, quantity, error));
+  CHECK_EQ(index, 1);
+  REQUIRE(quantity.has_value());
+  CHECK_EQ(*quantity, 5);
+
+  // Arbitrarily large positive quantities are accepted without a schema maximum and clamp to stackCount.
+  REQUIRE(parse(R"({"index":1,"quantity":500})", index, quantity, error));
+  REQUIRE(quantity.has_value());
+  CHECK_EQ(*quantity, 500);
+  CHECK_EQ(ResolveTransferQuantity(20, quantity), 20);
+  CHECK_EQ(ResolveTransferQuantity(20, 5), 5);
+  CHECK_EQ(ResolveTransferQuantity(20, 20), 20);
+  CHECK_EQ(ResolveTransferQuantity(20, std::nullopt), 20);
+
+  for (const char *bad :
+       {R"({})", R"({"index":0})", R"({"index":1,"quantity":0})", R"({"index":1,"quantity":-3})",
+        R"({"index":1,"quantity":"5"})", R"({"index":1,"quantity":1.5})", R"({"index":1,"quantity":5,"extra":1})"}) {
+    error.clear();
+    CHECK(!parse(bad, index, quantity, error));
+    CHECK(!error.empty());
+  }
+
+  const auto schema = BuildItemTransferSchema().Serialize();
+  CHECK(schema.find(R"("index":{"type":"integer","minimum":1})") != std::string::npos);
+  CHECK(schema.find(R"("quantity":{"type":"integer","minimum":1})") != std::string::npos);
+  CHECK(schema.find(R"("required":["index"])") != std::string::npos);
+  CHECK(schema.find("maximum") == std::string::npos);
+}
