@@ -1,7 +1,10 @@
 #include "Inventory/QuantityPrompt.hpp"
 #include "GameUI.h"
+#include "Utils/DebugLog.hpp"
 #include "utils/UIUtils.hpp"
 #include <algorithm>
+#include <cmath>
+#include <optional>
 
 namespace Inventory {
 namespace {
@@ -10,29 +13,81 @@ namespace {
 // large ammunition stacks well inside the executors' timeouts.
 constexpr int kMaxAdjustSteps = 30;
 
+// Control IDs from quantity_menu.xml and QuantityMenu::HandleClick (0x007ABE40 in FalloutNV.exe 1.4.0.525).
+constexpr int kIncreaseArrowId = 2;
+constexpr int kOkButtonId = 4;
+constexpr int kCancelButtonId = 5;
+
+std::optional<int> ReadSelectedAmount(QuantityMenu &menu) {
+  // QuantityMenu::HandleClick (0x007ABE49) reads the selected amount from tile34 (QM_AmountChosen) via
+  // Tile::GetValueFloat(kTileValue_string), NOT menu.currentQtt (+0x40). Fall back to tile28 user2 if needed.
+  if (menu.tile34) {
+    if (auto *val = menu.tile34->GetValue(kTileValue_string))
+      return static_cast<int>(std::lround(val->num));
+  }
+  if (menu.tile28) {
+    if (auto *val = menu.tile28->GetValue(kTileValue_user2))
+      return static_cast<int>(std::lround(val->num));
+  }
+  return std::nullopt;
+}
+
+bool ClickQuantityControl(QuantityMenu &menu, Tile *directTile, const char *path, int controlId) {
+  if (directTile && UIUtils::ClickTile(&menu, directTile))
+    return true;
+  if (auto lookup = UIUtils::FindControl(&menu, path, controlId); lookup.tile && UIUtils::ClickTile(&menu, lookup.tile))
+    return true;
+  return false;
+}
+
 } // namespace
 
 QuantityMenu *ActiveQuantityMenu() {
-  auto *manager = InterfaceManager::GetSingleton();
-  auto *menu = manager ? manager->activeMenu : nullptr;
+  if (Interface::GetTopMenuID() != Interface::Quantity && !Menu::IsMenuVisible(Interface::Quantity))
+    return nullptr;
+  // Do not rely on InterfaceManager::activeMenu: it only tracks the menu currently hovered by the cursor.
+  auto *menu = UIUtils::GetMenuByType(Interface::Quantity);
   return menu && menu->GetID() == Interface::Quantity ? static_cast<QuantityMenu *>(menu) : nullptr;
 }
 
-void CancelQuantity(QuantityMenu &menu) { UIUtils::ClickControl(&menu, "NOGLOW_BRANCH/QM_MainRect/QM_CancelButton"); }
+void CancelQuantity(QuantityMenu &menu) {
+  ClickQuantityControl(menu, menu.tile3C, "NOGLOW_BRANCH/QM_MainRect/QM_CancelButton", kCancelButtonId);
+}
 
 QuantityStep AdvanceWholeStack(QuantityMenu &menu, int count) {
   auto *maximum = menu.tile28 ? menu.tile28->GetValue(kTileValue_user0) : nullptr;
-  if (!maximum || maximum->num != static_cast<float>(count))
+  if (!maximum || static_cast<int>(std::lround(maximum->num)) != count) {
+    _WARNING("QuantityPrompt: max mismatch (expected=%d, tile28=%p, user0=%.2f).", count,
+             static_cast<void *>(menu.tile28), maximum ? maximum->num : -1.0f);
     return QuantityStep::Mismatch;
-  if (menu.currentQtt < maximum->num) {
+  }
+
+  auto selected = ReadSelectedAmount(menu);
+  if (!selected) {
+    _WARNING("QuantityPrompt: unable to read selected amount (tile34=%p, tile28=%p).", static_cast<void *>(menu.tile34),
+             static_cast<void *>(menu.tile28));
+    return QuantityStep::Failed;
+  }
+
+  if (*selected < count) {
     // Several native arrow clicks per step; the amount is re-read after each click.
     const int clicks = std::max(1, (count + kMaxAdjustSteps - 1) / kMaxAdjustSteps);
-    for (int click = 0; click < clicks && menu.currentQtt < maximum->num; ++click)
-      if (!UIUtils::ClickControl(&menu, "NOGLOW_BRANCH/QM_MainRect/QM_IncreaseArrow"))
+    for (int click = 0; click < clicks && *selected < count; ++click) {
+      if (!ClickQuantityControl(menu, menu.tile30, "NOGLOW_BRANCH/QM_MainRect/QM_IncreaseArrow", kIncreaseArrowId))
         return QuantityStep::Failed;
+      selected = ReadSelectedAmount(menu);
+      if (!selected)
+        return QuantityStep::Failed;
+    }
     return QuantityStep::Adjusting;
   }
-  if (menu.currentQtt != maximum->num || !UIUtils::ClickControl(&menu, "NOGLOW_BRANCH/QM_MainRect/QM_OKButton"))
+
+  if (*selected != count) {
+    _WARNING("QuantityPrompt: selected amount %d exceeded expected %d.", *selected, count);
+    return QuantityStep::Failed;
+  }
+
+  if (!ClickQuantityControl(menu, menu.tile38, "NOGLOW_BRANCH/QM_MainRect/QM_OKButton", kOkButtonId))
     return QuantityStep::Failed;
   return QuantityStep::Confirmed;
 }
