@@ -691,8 +691,6 @@ class _SimulatedGame:
                         page = int(params.get("index", 0))
                         item_type = str(params.get("type", "All"))
                         raw = [(str(r[0]), int(r[1]), bool(r[2])) for r in self.player_items]
-                        if self.pipboy_open:
-                            raw = [*raw, ("Pip-Boy 3000", 1, True), ("Pip-Boy Glove", 1, True)]
                         body, self.last_own_listing = self._format_page(raw, page=page, item_type=item_type)
                         await res(aid, True)
                         heading = "## Your inventory: Pip-Boy" if self.pipboy_open else "## Your inventory"
@@ -712,11 +710,7 @@ class _SimulatedGame:
 
                     elif name == "open_inventory":
                         self.pipboy_open = True
-                        raw = [
-                            *[(str(r[0]), int(r[1]), bool(r[2])) for r in self.player_items],
-                            ("Pip-Boy 3000", 1, True),
-                            ("Pip-Boy Glove", 1, True),
-                        ]
+                        raw = [(str(r[0]), int(r[1]), bool(r[2])) for r in self.player_items]
                         body, self.last_own_listing = self._format_page(raw, page=0, item_type="All")
                         await res(aid, True)
                         await unreg(self.GAMEPLAY_ACTIONS)

@@ -19,14 +19,6 @@ PIPBOY_INVENTORY_ACTIONS = {
 }
 
 
-# Built-in Pip-Boy items retained by FNV even after player.removeallitems.
-BUILTIN_PIPBOY_ITEMS = {"pip-boy 3000", "pip-boy glove"}
-
-
-def _strip_builtin(items: list[ListedItemEntry]) -> list[ListedItemEntry]:
-    return [entry for entry in items if entry.name.lower() not in BUILTIN_PIPBOY_ITEMS]
-
-
 def _find_entry(items: list[ListedItemEntry], target: FixtureItem) -> ListedItemEntry:
     for entry in items:
         if entry.name.lower() == target.display_name.lower():
@@ -35,12 +27,12 @@ def _find_entry(items: list[ListedItemEntry], target: FixtureItem) -> ListedItem
 
 
 def _assert_items_match(actual: list[ListedItemEntry], expected: list[tuple[FixtureItem, int]]) -> None:
+    # Non-playable items (Pip-Boy 3000, Pip-Boy Glove) must be filtered out by Inventory::MenuItems.
     expected_map = {item.display_name.lower(): count for item, count in expected}
-    actual_map = {entry.name.lower(): entry.count for entry in _strip_builtin(actual)}
+    actual_map = {entry.name.lower(): entry.count for entry in actual}
     if actual_map != expected_map:
         raise AssertionError(
-            f"Pip-Boy inventory mismatch (excluding built-in Pip-Boy items).\n"
-            f"  expected: {expected_map}\n  actual:   {actual_map}\n  rows:     {actual}"
+            f"Pip-Boy inventory mismatch.\n  expected: {expected_map}\n  actual:   {actual_map}\n  rows:     {actual}"
         )
 
 
@@ -287,8 +279,9 @@ async def test_drop_single_and_stacked_item(harness: E2EHarness) -> None:
         timeout=25.0,
     )
 
-    _, after_second = await _query_own_items(harness, page=0)
-    _assert_items_match(after_second, [])
+    empty_msg, after_second = await _query_own_items(harness, page=0)
+    if "Empty." not in empty_msg or after_second:
+        raise AssertionError(f"Expected empty Pip-Boy inventory after drops, got: {empty_msg!r}")
 
     await _close_pipboy_and_verify(harness)
     await harness.assert_clean_input()
@@ -325,11 +318,10 @@ async def test_pagination_over_15_items(harness: E2EHarness) -> None:
         raise AssertionError(f"Expected 15 items indexed 1..15 on page 0, got: {page0}")
 
     p1_msg, page1 = await _query_own_items(harness, page=1)
-    # Player may retain built-in Pip-Boy 3000 / Pip-Boy Glove (2 items -> 19 total, page 1 shows 16-19).
-    if "page 1 shows 16-" not in p1_msg:
-        raise AssertionError(f"Expected 'page 1 shows 16-...' on page 1, got: {p1_msg!r}")
-    if not page1 or page1[0].index != 16:
-        raise AssertionError(f"Expected page 1 items starting at index 16, got: {page1}")
+    if "page 1 shows 16-17" not in p1_msg:
+        raise AssertionError(f"Expected 'page 1 shows 16-17' on page 1, got: {p1_msg!r}")
+    if len(page1) != 2 or page1[0].index != 16 or page1[1].index != 17:
+        raise AssertionError(f"Expected 2 items indexed 16..17 on page 1, got: {page1}")
 
     _assert_items_match([*page0, *page1], items)
 
