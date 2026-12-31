@@ -198,6 +198,7 @@ void HandleSpawn(const Protocol::SpawnRequest &req) {
 
   // PlaceAtMe's built-in distance offset can fall back to the player's feet in interior/1st-person setups; position
   // explicitly along the player's yaw with SetPos/SetAngle/SetScale so scene layout is deterministic.
+  std::optional<Protocol::Vec3> placedTarget;
   if (g_consoleInterface && g_consoleInterface->RunScriptLine2) {
     const NiPoint3 origin = player->GetPos();
     const float yaw = AimUtils::EffectiveYaw(player);
@@ -215,6 +216,7 @@ void HandleSpawn(const Protocol::SpawnRequest &req) {
       g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
       std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Z %.2f", target.z);
       g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+      placedTarget = target;
     }
 
     if (req.yawDeg) {
@@ -230,7 +232,9 @@ void HandleSpawn(const Protocol::SpawnRequest &req) {
   }
 
   const char *fullName = spawned->GetFullName();
-  const NiPoint3 pos = spawned->GetPos();
+  // SetPos updates the engine's world position on the next 3D update; report the explicitly placed target when set.
+  const NiPoint3 rawPos = spawned->GetPos();
+  const Protocol::Vec3 pos = placedTarget ? *placedTarget : Protocol::Vec3{.x = rawPos.x, .y = rawPos.y, .z = rawPos.z};
   _MESSAGE("TestBridge: spawned %08X ('%s') at (%.1f, %.1f, %.1f)", spawned->GetFormID(), fullName ? fullName : "",
            pos.x, pos.y, pos.z);
   SendResponse(Protocol::FormatSpawnResult(
