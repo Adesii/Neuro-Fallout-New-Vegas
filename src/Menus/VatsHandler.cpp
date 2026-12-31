@@ -372,23 +372,39 @@ void AdvanceExecution(Menu *menu, bool selecting, bool top) {
     return;
   }
 
-  // Cancel
+  // Cancel: VATSMenu's return_button pops one queued shot per click while shots are queued, and exits VATS once the
+  // queue is empty. Click on kStepDelay cadence until VATS closes, extending the deadline whenever a shot is popped.
+  if (!top && Vats::GetMode() == Vats::kModeNone) {
+    _MESSAGE("VATS cancelled");
+    Notify("You left VATS without attacking.", true);
+    g_execution.reset();
+    return;
+  }
   if (!exec.clicked) {
     if (!menu || !ClickIfAvailable(menu, kReturnButton)) {
       AbortExecution("The return control is unavailable.");
       return;
     }
+    exec.queuedBefore = Vats::GetQueuedShots(menu);
     exec.clicked = true;
+    exec.nextStepAt = now + kStepDelay;
     exec.deadline = now + kCancelTimeout;
+    _VMESSAGE("VATS return clicked (queued=%d)", exec.queuedBefore);
     return;
   }
-  if (!top && Vats::GetMode() == Vats::kModeNone) {
-    _MESSAGE("VATS cancelled");
-    Notify("You left VATS without attacking.", true);
-    g_execution.reset();
-  } else if (now > exec.deadline) {
-    AbortExecution("VATS did not close.");
+  if (menu && top && selecting) {
+    const int queuedNow = Vats::GetQueuedShots(menu);
+    if (queuedNow < exec.queuedBefore) {
+      exec.queuedBefore = queuedNow;
+      exec.deadline = now + kCancelTimeout;
+    }
+    if (now >= exec.nextStepAt && ClickIfAvailable(menu, kReturnButton)) {
+      exec.nextStepAt = now + kStepDelay;
+      _VMESSAGE("VATS return clicked again (queued=%d)", queuedNow);
+    }
   }
+  if (now > exec.deadline)
+    AbortExecution("VATS did not close.");
 }
 
 void PublishWindow(Menu *menu) {

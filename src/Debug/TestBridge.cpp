@@ -39,6 +39,7 @@ SOCKET g_listenSocket = INVALID_SOCKET;
 SOCKET g_clientSocket = INVALID_SOCKET;
 std::string g_recvBuffer;
 std::optional<PendingLoad> g_pendingLoad;
+TESObjectREFR *g_spawnMarker = nullptr;
 
 void CloseClient() {
   if (g_clientSocket != INVALID_SOCKET) {
@@ -190,58 +191,69 @@ void HandleSpawn(const Protocol::SpawnRequest &req) {
     return;
   }
 
-  TESObjectREFR *spawned = PlaceAtMeEngine(player, baseForm, 1, 0, 0, 1.0f);
+  const NiPoint3 origin = player->GetPos();
+  const float yaw = AimUtils::EffectiveYaw(player);
+  const bool hasTargetPos = req.hasOffsets || req.distance > 0;
+  const Protocol::Vec3 target =
+      req.hasOffsets
+          ? Protocol::ComputeLocalOffsetPosition({origin.x, origin.y, origin.z}, yaw, req.forward, req.right, req.up)
+          : (req.distance > 0
+                 ? Protocol::ComputeSpawnPosition({origin.x, origin.y, origin.z}, yaw, req.distance, req.direction)
+                 : Protocol::Vec3{.x = origin.x, .y = origin.y, .z = origin.z});
+
+  // Spawn directly at the target transform via a temporary marker reference (same pattern as JIP-LN-NVSE
+  // Cmd_PlaceAtCell_Execute / WalkerHandler::EnsureWaypointMarker) so statics construct their 3D and Havok MOPP
+  // collision directly at the requested world coordinates instead of at the player's feet.
+  TESObjectREFR *anchor = player;
+  if (hasTargetPos || req.yawDeg) {
+    if (!g_spawnMarker)
+      g_spawnMarker = TESObjectREFR::Create(true);
+    if (g_spawnMarker) {
+      g_spawnMarker->parentCell = player->parentCell;
+      g_spawnMarker->pos = {target.x, target.y, target.z};
+      constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+      const float spawnYawRad = req.yawDeg ? Protocol::ComputeWorldYawDegrees(yaw, *req.yawDeg) * kDegToRad : yaw;
+      g_spawnMarker->rot = {0.0f, 0.0f, spawnYawRad};
+      anchor = g_spawnMarker;
+    }
+  }
+
+  TESObjectREFR *spawned = PlaceAtMeEngine(anchor, baseForm, 1, 0, 0, 1.0f);
   if (!spawned) {
     SendResponse(Protocol::FormatError("PlaceAtMe failed to create reference."));
     return;
   }
 
-  // PlaceAtMe's built-in distance offset can fall back to the player's feet in interior/1st-person setups; position
-  // explicitly along the player's yaw with SetPos/SetAngle/SetScale so scene layout is deterministic.
-  std::optional<Protocol::Vec3> placedTarget;
   if (g_consoleInterface && g_consoleInterface->RunScriptLine2) {
-    const NiPoint3 origin = player->GetPos();
-    const float yaw = AimUtils::EffectiveYaw(player);
     char cmdBuf[96];
-
-    if (req.hasOffsets || req.distance > 0) {
-      const Protocol::Vec3 target =
-          req.hasOffsets
-              ? Protocol::ComputeLocalOffsetPosition({origin.x, origin.y, origin.z}, yaw, req.forward, req.right,
-                                                     req.up)
-              : Protocol::ComputeSpawnPosition({origin.x, origin.y, origin.z}, yaw, req.distance, req.direction);
-      std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos X %.2f", target.x);
-      g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
-      std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Y %.2f", target.y);
-      g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
-      std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Z %.2f", target.z);
-      g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
-      placedTarget = target;
+    if (anchor == player) {
+      if (hasTargetPos) {
+        std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos X %.2f", target.x);
+        g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+        std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Y %.2f", target.y);
+        g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+        std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Z %.2f", target.z);
+        g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+      }
+      if (req.yawDeg) {
+        const float worldYaw = Protocol::ComputeWorldYawDegrees(yaw, *req.yawDeg);
+        std::snprintf(cmdBuf, sizeof(cmdBuf), "SetAngle Z %.2f", worldYaw);
+        g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+      }
     }
-
-    if (req.yawDeg) {
-      const float worldYaw = Protocol::ComputeWorldYawDegrees(yaw, *req.yawDeg);
-      std::snprintf(cmdBuf, sizeof(cmdBuf), "SetAngle Z %.2f", worldYaw);
-      g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
-    }
-
     if (req.scale) {
       std::snprintf(cmdBuf, sizeof(cmdBuf), "SetScale %.3f", *req.scale);
       g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+      if (!spawned->IsActor())
+        g_consoleInterface->RunScriptLine2("Update3D", spawned, true);
     }
-
-    // SetPos/SetAngle/SetScale move a spawned static's visual node without rebuilding its static Havok collision body;
-    // NVSE Update3D reloads the 3D + Havok shape at the new transform so LOS and PathProbe raycasts see the cover.
-    if (!spawned->IsActor() && (placedTarget || req.yawDeg || req.scale))
-      g_consoleInterface->RunScriptLine2("Update3D", spawned, true);
   }
 
   const char *fullName = spawned->GetFullName();
-  // SetPos updates the engine's world position on the next 3D update; report the explicitly placed target when set.
   const NiPoint3 rawPos = spawned->GetPos();
-  const Protocol::Vec3 pos = placedTarget ? *placedTarget : Protocol::Vec3{.x = rawPos.x, .y = rawPos.y, .z = rawPos.z};
-  _MESSAGE("TestBridge: spawned %08X ('%s') at (%.1f, %.1f, %.1f)", spawned->GetFormID(), fullName ? fullName : "",
-           pos.x, pos.y, pos.z);
+  const Protocol::Vec3 pos = hasTargetPos ? target : Protocol::Vec3{.x = rawPos.x, .y = rawPos.y, .z = rawPos.z};
+  _MESSAGE("TestBridge: spawned %08X ('%s') at (%.1f, %.1f, %.1f) [engine=(%.1f, %.1f, %.1f)]", spawned->GetFormID(),
+           fullName ? fullName : "", pos.x, pos.y, pos.z, rawPos.x, rawPos.y, rawPos.z);
   SendResponse(Protocol::FormatSpawnResult(
       {.refFormId = spawned->GetFormID(), .name = fullName ? fullName : "", .x = pos.x, .y = pos.y, .z = pos.z}));
 }
@@ -413,6 +425,8 @@ void Update() {
 }
 
 void OnPostLoadGame(bool succeeded) {
+  if (g_spawnMarker)
+    g_spawnMarker->parentCell = nullptr;
   if (!g_active || !g_pendingLoad)
     return;
   const std::string saveName = g_pendingLoad->saveName;
@@ -427,6 +441,8 @@ void OnPostLoadGame(bool succeeded) {
 void Shutdown() {
   g_active = false;
   g_pendingLoad.reset();
+  if (g_spawnMarker)
+    g_spawnMarker->parentCell = nullptr;
   CloseClient();
   if (g_listenSocket != INVALID_SOCKET) {
     closesocket(g_listenSocket);
