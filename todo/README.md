@@ -40,6 +40,7 @@ Tasks 24-38 come from `docs/code-review.md` (2026-10-21). Their "Decisions" sect
 | 61 | [Rethink auto-interacting with targets when following quests](61-quest-following-target-interaction.md) | Quests / Walker |
 | 62 | [Pip-Boy Stats and Data tabs (status, notes, radio, map)](62-pipboy-stats-and-data-tabs.md) | Menus |
 | 63 | [Automated in-game test harness via Gary MCP for to_verify scenarios](63-in-game-automated-test-harness.md) | Tooling / Testing |
+| 66 | [Expand deterministic E2E test coverage across todos and codebase](66-expand-e2e-test-coverage.md) | Tooling / Testing |
 
 ## To verify (implemented, waiting for an in-game test)
 
@@ -69,7 +70,6 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 57 | [Fix hit feedback while attacking (hits and misses)](to_verify/57-attack-hit-feedback.md) (outgoing `OnHit` + shot/flight tracking in `src/Combat/HitFeedback.*`, `StopReason::Missing`, zero-damage distinction, bystander callouts) | Combat |
 | 58 | [Replace the main menu flow with a C++ handler](to_verify/58-cpp-main-menu-flow.md) (`StartMenuHandler` + engine-free `StartMenuPolicy` for automatic Continue/New Game, confirmation, and startup popups; triple-guarded against in-game Pause menu; `NeuroMainMenuScript.gek` retired — ESM rebuild still needed) | Menus |
 | 64 | [Fix TutorialMenu closing (`close_tutorial` fails to find/use exit control)](to_verify/64-fix-tutorial-menu-closing.md) (`UIUtils::GetMenuByType` fixing upstream JG `0xA09030` `TileMenu*`/`Menu*` bug across all 12 stubbed menus + `LoveTester`, top-menu priority in `StubMenuHandler`, and `UIUtils::FindControl` path/name/ID fallback + diagnostics) | Menus (bug) |
-| 65 | [Deterministic in-game E2E test suite (Tier 3 isolated fixtures + direct Neuro-SDK server)](to_verify/65-deterministic-e2e-test-suite.md) (opt-in `NEURO_FNV_E2E_PORT` loopback `TestBridge` + `TestBridgeProtocol` host tests + `tools/e2e/` Python mock Neuro-SDK server & 4-case chest looting suite) | Tooling / Testing |
 
 ## Archive
 
@@ -95,6 +95,7 @@ See the combined playtest guide: [to_verify/checklist.md](to_verify/checklist.md
 | 39 | [Report all distances to Neuro in metres](archive/39-distances-in-metres.md) | Context formatting |
 | 45 | [Custom navigation grid from raycasts, with A*](archive/45-custom-navigation-grid.md) (Stage 1 on-demand ray grid + A* works well in playtesting; long-range routing superseded by todo 54) | Walker / pathing |
 | 46 | [query_nearby: pages past the first 20, and search by name](archive/46-query-nearby-paging-and-search.md) | Gameplay actions |
+| 65 | [Deterministic in-game E2E test suite (Tier 3 isolated fixtures + direct Neuro-SDK server)](archive/65-deterministic-e2e-test-suite.md) (opt-in `NEURO_FNV_E2E_PORT` `TestBridge` with dynamic `spawn` + `tools/e2e/` chest looting suite; caught real `QuantityPrompt` & redundant row-suffix bugs) | Tooling / Testing |
 
 See [archive/](archive/README.md).
 

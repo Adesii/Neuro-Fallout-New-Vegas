@@ -1,6 +1,6 @@
 # 65 - Deterministic in-game E2E test suite (Tier 3 isolated fixtures + direct Neuro-SDK server)
 
-Status: to verify
+Status: archived (verified in game, 2026-12-31)
 Area: Tooling / Testing (`src/Debug/TestBridge*` opt-in control bridge + `tools/e2e/` Python mock Neuro-SDK server & runner)
 Source: designer, 2026-12-31
 Related: `63-in-game-automated-test-harness.md`, `to_verify/checklist.md`, `to_verify/58-cpp-main-menu-flow.md`
@@ -46,10 +46,10 @@ Host unit tests (`tools/test.sh`) only cover engine-free C++ logic, while Gary M
 - `python3 -m unittest tools/e2e/test_runner_unit.py -v` — **5 tests passed** (including full simulated-game run of all 4 dynamically-spawned looting cases).
 - `just debug` (real 32-bit MSVC over Wine) — **compiled, linked, and deployed `neuro-fnv.dll` cleanly**.
 
-### Unverified in game
-- Running `g_consoleInterface->RunScriptLine2("LoadGame \"...\"", nullptr, true)` from `kMessage_MainGameLoop` (both while already in-game and from the title screen) has not yet been tested live in FNV.
-- Spawning a container via `PlaceAtMe` (`0x5C4B30`) on `PlayerCharacter` inside an empty cell and immediately mutating its inventory via `RunScriptLine2("additem ...", spawnedRef, true)` before `query_nearby` / `interact_with_object` has not yet been tested live in FNV (verify placement distance/height, Walker reachability, and immediate inventory refresh).
-- None of the 4 chest looting E2E cases have been executed against real FNV yet.
+### Live in-game verification (2026-12-31)
+- Verified all 4 chest looting E2E cases (`basic_loot_single_item`, `empty_container`, `stacked_item_quantity_menu`, `loot_all`) live against FNV in `NeuroTestBox` (`e2e_empty_box`).
+- Live E2E runs directly surfaced and verified three fixes: explicit `SetPos` spawn placement (`72b5f6c`), stripping FNV's redundant `(<count>)` row suffix in `MenuItems.cpp` (`902fe61`), and fixing `QuantityMenu` lookup + `tile34` selected-amount reading in `QuantityPrompt.cpp` (`532aded`).
+- Follow-up E2E expansion across the rest of the codebase and todos is tracked in `66-expand-e2e-test-coverage.md`.
 
 ## Manual in-game checks
 1. **Normal play unaffected:** Launch FNV normally (without `NEURO_FNV_E2E_PORT` set). Confirm `neuro-fnv.log` has no `TestBridge:` startup lines, `StartMenuHandler` behaves normally, and normal gameplay/Gary work unchanged.
