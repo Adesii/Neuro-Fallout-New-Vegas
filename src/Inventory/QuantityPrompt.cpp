@@ -19,13 +19,18 @@ constexpr int kIncreaseArrowId = 2;
 constexpr int kOkButtonId = 4;
 constexpr int kCancelButtonId = 5;
 
-std::optional<int> ReadSelectedAmount(QuantityMenu &menu) {
-  // QuantityMenu::HandleClick (0x007ABE49) reads the selected amount from tile34 (QM_AmountChosen) via
-  // Tile::GetValueFloat(kTileValue_string), NOT menu.currentQtt (+0x40). Fall back to tile28 user2 if needed.
+std::optional<int> ReadSelectedAmount(QuantityMenu &menu, bool *fromTextTile = nullptr) {
+  // QuantityMenu::HandleClick (0x007ABE49) reads the selected amount exclusively from tile34 (QM_AmountChosen) via
+  // Tile::GetValueFloat(kTileValue_string), NOT menu.currentQtt (+0x40) or tile28 user2.
   if (menu.tile34) {
-    if (auto *val = menu.tile34->GetValue(kTileValue_string))
+    if (auto *val = menu.tile34->GetValue(kTileValue_string)) {
+      if (fromTextTile)
+        *fromTextTile = true;
       return static_cast<int>(std::lround(val->num));
+    }
   }
+  if (fromTextTile)
+    *fromTextTile = false;
   if (menu.tile28) {
     if (auto *val = menu.tile28->GetValue(kTileValue_user2))
       return static_cast<int>(std::lround(val->num));
@@ -66,7 +71,8 @@ QuantityStep AdvanceQuantity(QuantityMenu &menu, int stackCount, int targetQuant
     return QuantityStep::Mismatch;
   }
 
-  auto selected = ReadSelectedAmount(menu);
+  bool fromTextTile = false;
+  auto selected = ReadSelectedAmount(menu, &fromTextTile);
   if (!selected) {
     _WARNING("QuantityPrompt: unable to read selected amount (tile34=%p, tile28=%p).", static_cast<void *>(menu.tile34),
              static_cast<void *>(menu.tile28));
@@ -79,7 +85,7 @@ QuantityStep AdvanceQuantity(QuantityMenu &menu, int stackCount, int targetQuant
     for (int click = 0; click < clicks && *selected < targetQuantity; ++click) {
       if (!ClickQuantityControl(menu, menu.tile30, "NOGLOW_BRANCH/QM_MainRect/QM_IncreaseArrow", kIncreaseArrowId))
         return QuantityStep::Failed;
-      selected = ReadSelectedAmount(menu);
+      selected = ReadSelectedAmount(menu, &fromTextTile);
       if (!selected)
         return QuantityStep::Failed;
     }
@@ -91,16 +97,21 @@ QuantityStep AdvanceQuantity(QuantityMenu &menu, int stackCount, int targetQuant
     for (int click = 0; click < clicks && *selected > targetQuantity; ++click) {
       if (!ClickQuantityControl(menu, menu.tile2C, "NOGLOW_BRANCH/QM_MainRect/QM_DecreaseArrow", kDecreaseArrowId))
         return QuantityStep::Failed;
-      selected = ReadSelectedAmount(menu);
+      selected = ReadSelectedAmount(menu, &fromTextTile);
       if (!selected)
         return QuantityStep::Failed;
     }
     return QuantityStep::Adjusting;
   }
 
+  // Never click OK until tile34 (QM_AmountChosen) itself evaluates to targetQuantity; QuantityMenu::HandleClick
+  // (0x007ABE49) reads tile34->GetValueFloat(kTileValue_string) and passes 0 if it is null/unevaluated.
+  if (!fromTextTile)
+    return QuantityStep::Adjusting;
+
   if (!ClickQuantityControl(menu, menu.tile38, "NOGLOW_BRANCH/QM_MainRect/QM_OKButton", kOkButtonId))
     return QuantityStep::Failed;
-  _DMESSAGE("QuantityPrompt: confirmed selected=%d target=%d stack=%d", *selected, targetQuantity, stackCount);
+  _VMESSAGE("QuantityPrompt: confirmed %d/%d", *selected, stackCount);
   return QuantityStep::Confirmed;
 }
 

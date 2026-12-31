@@ -35,7 +35,6 @@ struct Execution {
   bool query = false;
   bool keyringSelected = false;
   bool quantityObserved = false;
-  bool observeMismatchLogged = false;
   Menu *quantityOwner = nullptr;
   Operation operation = Operation::Equip;
   Inventory::ItemIdentity identity;
@@ -362,13 +361,6 @@ bool ObserveItem(Execution &execution) {
     FinishItem();
     return true;
   }
-  if (!execution.observeMismatchLogged && execution.phase == Execution::Phase::Observe) {
-    execution.observeMismatchLogged = true;
-    _DMESSAGE("Inventory ObserveItem pending: op=%d form=%08X prev=%lld after=%lld expectedDrop=%d row=%p rowCount=%d",
-              static_cast<int>(execution.operation), execution.identity.formId, static_cast<long long>(previousCount),
-              static_cast<long long>(count), execution.count, static_cast<void *>(row),
-              row && row->object ? row->object->iNumber : -1);
-  }
   return false;
 }
 
@@ -444,6 +436,15 @@ void AdvanceQuantity(Execution &execution, Clock::time_point now) {
   }
   execution.quantityObserved = true;
   execution.quantityOwner = quantity;
+  // Opening QuantityMenu triggers InventoryMenu::HandleUnfocus (0x00781B10), which clears InventoryMenu::selection
+  // (0x011D9EA8). The native drop callback (0x00780C50) reads that global on OK, so restore the selection on the
+  // verified live row before confirming.
+  if (InventoryMenu::Selection() != source->object &&
+      (!Highlight(source->tile) || InventoryMenu::Selection() != source->object)) {
+    Inventory::CancelQuantity(*quantity);
+    StopExecution("The selected stack could not be re-selected before confirming the drop.");
+    return;
+  }
   switch (Inventory::AdvanceWholeStack(*quantity, execution.count)) {
   case Inventory::QuantityStep::Adjusting:
     execution.nextStepAt = now + Inventory::kQuantityStepDelay;
