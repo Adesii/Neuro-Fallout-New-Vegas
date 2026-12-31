@@ -5,7 +5,11 @@ few rules a Codex session must not miss. If the two ever disagree, CLAUDE.md win
 
 - Build, test and Cloud setup commands: see CLAUDE.md and [docs/cloud-development.md](docs/cloud-development.md).
   Set up with `bash tools/cloud-setup.sh`, re-check offline with `bash tools/cloud-setup.sh --check` (exit 0 ready,
-  3 degraded, 1 failed) and run `bash tools/test.sh` for the host unit tests.
+  3 degraded, 1 failed), run `bash tools/test.sh` for the host unit tests, and run
+  `python3 -m unittest tools/e2e/test_runner_unit.py -v` for offline E2E harness checks.
+- Whenever working on or completing a `todo/` item, feature, or bug fix, add or update host unit tests in `tests/` for
+  engine-free logic and deterministic Tier 3 E2E tests in `tools/e2e/` wherever plausible (reusing `e2e_empty_box` +
+  `tools/e2e/scene.py` with `FalloutNV.esm`-verified FormIDs). Live E2E runs still happen against real FNV.
 - The plugin is a 32-bit Windows DLL built with real MSVC over Wine. Never substitute MinGW or host GCC for it; the host
   tests in `tests/` are the only code built with the host compiler.
 - Do not edit `libs/nvse`, `libs/common` or `libs/libneurosdk` (submodule), or the external reference repositories.
