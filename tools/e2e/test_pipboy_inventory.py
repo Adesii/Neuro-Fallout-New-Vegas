@@ -19,6 +19,14 @@ PIPBOY_INVENTORY_ACTIONS = {
 }
 
 
+# Built-in Pip-Boy items retained by FNV even after player.removeallitems.
+BUILTIN_PIPBOY_ITEMS = {"pip-boy 3000", "pip-boy glove"}
+
+
+def _strip_builtin(items: list[ListedItemEntry]) -> list[ListedItemEntry]:
+    return [entry for entry in items if entry.name.lower() not in BUILTIN_PIPBOY_ITEMS]
+
+
 def _find_entry(items: list[ListedItemEntry], target: FixtureItem) -> ListedItemEntry:
     for entry in items:
         if entry.name.lower() == target.display_name.lower():
@@ -28,10 +36,11 @@ def _find_entry(items: list[ListedItemEntry], target: FixtureItem) -> ListedItem
 
 def _assert_items_match(actual: list[ListedItemEntry], expected: list[tuple[FixtureItem, int]]) -> None:
     expected_map = {item.display_name.lower(): count for item, count in expected}
-    actual_map = {entry.name.lower(): entry.count for entry in actual}
+    actual_map = {entry.name.lower(): entry.count for entry in _strip_builtin(actual)}
     if actual_map != expected_map:
         raise AssertionError(
-            f"Pip-Boy inventory mismatch.\n  expected: {expected_map}\n  actual:   {actual_map}\n  rows:     {actual}"
+            f"Pip-Boy inventory mismatch (excluding built-in Pip-Boy items).\n"
+            f"  expected: {expected_map}\n  actual:   {actual_map}\n  rows:     {actual}"
         )
 
 
@@ -57,7 +66,7 @@ async def _setup_and_open_pipboy(
     if not open_res.success:
         raise AssertionError(f"open_inventory failed: {open_res.message}")
 
-    opened_ev = await harness.neuro.wait_for_context(
+    opened_ev = await harness.wait_for_context_handling_tutorials(
         contains="## Pip-Boy inventory opened",
         silent=False,
         after_cursor=before_open,
@@ -83,23 +92,25 @@ async def _query_own_items(
     if not res.success:
         raise AssertionError(f"query_own_items({params}) failed: {res.message}")
 
-    ctx = await harness.neuro.wait_for_context(
+    ctx = await harness.wait_for_context_handling_tutorials(
         contains="## Your inventory: Pip-Boy",
         silent=True,
         after_cursor=before_q,
-        timeout=15.0,
+        timeout=20.0,
     )
+    await harness.neuro.wait_for_actions(PIPBOY_INVENTORY_ACTIONS, timeout=10.0)
     msg = str(ctx.payload["data"]["message"])
     return msg, parse_item_listing(msg)
 
 
 async def _close_pipboy_and_verify(harness: E2EHarness) -> None:
+    await harness.neuro.wait_for_actions({"close_pipboy"}, timeout=10.0)
     before_close = harness.neuro.cursor()
     close_res = await harness.neuro.call_action("close_pipboy")
     if not close_res.success:
         raise AssertionError(f"close_pipboy failed: {close_res.message}")
 
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains="## Pip-Boy\nClosed.",
         silent=True,
         after_cursor=before_close,
@@ -158,11 +169,11 @@ async def test_equip_and_unequip_weapon_and_armor(harness: E2EHarness) -> None:
     res_eq = await harness.neuro.call_action("equip_item", {"index": pistol_entry.index})
     if not res_eq.success:
         raise AssertionError(f"equip_item(9mm Pistol) failed: {res_eq.message}")
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains=f"Equipped {pistol.display_name}.",
         silent=True,
         after_cursor=before_eq,
-        timeout=15.0,
+        timeout=20.0,
     )
 
     # Refresh listing and confirm pistol is marked (equipped), then equip Leather Armor.
@@ -175,11 +186,11 @@ async def test_equip_and_unequip_weapon_and_armor(harness: E2EHarness) -> None:
     res_eq2 = await harness.neuro.call_action("equip_item", {"index": armor_entry.index})
     if not res_eq2.success:
         raise AssertionError(f"equip_item(Leather Armor) failed: {res_eq2.message}")
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains=f"Equipped {armor.display_name}.",
         silent=True,
         after_cursor=before_eq2,
-        timeout=15.0,
+        timeout=20.0,
     )
 
     # Refresh listing, confirm both equipped, then unequip 9mm Pistol.
@@ -194,11 +205,11 @@ async def test_equip_and_unequip_weapon_and_armor(harness: E2EHarness) -> None:
     res_uneq = await harness.neuro.call_action("unequip_item", {"index": pistol_entry2.index})
     if not res_uneq.success:
         raise AssertionError(f"unequip_item(9mm Pistol) failed: {res_uneq.message}")
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains=f"Unequipped {pistol.display_name}.",
         silent=True,
         after_cursor=before_uneq,
-        timeout=15.0,
+        timeout=20.0,
     )
 
     _, refreshed3 = await _query_own_items(harness, page=0)
@@ -224,11 +235,11 @@ async def test_use_consumable_item(harness: E2EHarness) -> None:
     res_use = await harness.neuro.call_action("use_item", {"index": entry.index})
     if not res_use.success:
         raise AssertionError(f"use_item(Stimpak) failed: {res_use.message}")
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains=f"Used {stimpak.display_name} x1.",
         silent=True,
         after_cursor=before_use,
-        timeout=15.0,
+        timeout=20.0,
     )
 
     _, after = await _query_own_items(harness, page=0)
@@ -253,11 +264,11 @@ async def test_drop_single_and_stacked_item(harness: E2EHarness) -> None:
     res_drop1 = await harness.neuro.call_action("drop_item", {"index": can_entry.index})
     if not res_drop1.success:
         raise AssertionError(f"drop_item(Tin Can) failed: {res_drop1.message}")
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains=f"Dropped {tin_can.display_name} x1.",
         silent=True,
         after_cursor=before_drop1,
-        timeout=15.0,
+        timeout=20.0,
     )
 
     # Query again and drop stacked Stimpaks (triggers QuantityMenu).
@@ -269,16 +280,15 @@ async def test_drop_single_and_stacked_item(harness: E2EHarness) -> None:
     res_drop2 = await harness.neuro.call_action("drop_item", {"index": stim_entry.index})
     if not res_drop2.success:
         raise AssertionError(f"drop_item(Stimpak x{stack_count}) failed: {res_drop2.message}")
-    await harness.neuro.wait_for_context(
+    await harness.wait_for_context_handling_tutorials(
         contains=f"Dropped {stimpak.display_name} x{stack_count}.",
         silent=True,
         after_cursor=before_drop2,
         timeout=25.0,
     )
 
-    empty_msg, empty_items = await _query_own_items(harness, page=0)
-    if "Empty." not in empty_msg or empty_items:
-        raise AssertionError(f"Expected empty Pip-Boy inventory after drops, got: {empty_msg!r}")
+    _, after_second = await _query_own_items(harness, page=0)
+    _assert_items_match(after_second, [])
 
     await _close_pipboy_and_verify(harness)
     await harness.assert_clean_input()
@@ -315,10 +325,11 @@ async def test_pagination_over_15_items(harness: E2EHarness) -> None:
         raise AssertionError(f"Expected 15 items indexed 1..15 on page 0, got: {page0}")
 
     p1_msg, page1 = await _query_own_items(harness, page=1)
-    if "page 1 shows 16-17" not in p1_msg:
-        raise AssertionError(f"Expected 'page 1 shows 16-17' on page 1, got: {p1_msg!r}")
-    if len(page1) != 2 or page1[0].index != 16 or page1[1].index != 17:
-        raise AssertionError(f"Expected 2 items indexed 16..17 on page 1, got: {page1}")
+    # Player may retain built-in Pip-Boy 3000 / Pip-Boy Glove (2 items -> 19 total, page 1 shows 16-19).
+    if "page 1 shows 16-" not in p1_msg:
+        raise AssertionError(f"Expected 'page 1 shows 16-...' on page 1, got: {p1_msg!r}")
+    if not page1 or page1[0].index != 16:
+        raise AssertionError(f"Expected page 1 items starting at index 16, got: {page1}")
 
     _assert_items_match([*page0, *page1], items)
 

@@ -53,15 +53,22 @@ def _find_item_index(actual: list[ListedItemEntry], item: FixtureItem) -> int:
 
 
 async def _setup_and_open_spawned_chest(
-    harness: E2EHarness, items: list[tuple[FixtureItem, int]]
+    harness: E2EHarness,
+    items: list[tuple[FixtureItem, int]],
+    *,
+    player_items: list[tuple[FixtureItem, int]] = (),
 ) -> tuple[SpawnResponse, str]:
-    """Reset to the empty box save, spawn a fresh container with `items`, and open it via Neuro-SDK."""
+    """Reset to the empty box save, populate optional player items, spawn a fresh container with `items`, and open it."""
     cfg = harness.config.looting
     await harness.reset_to_empty_box(
         clear_player_inventory=True,
         extra_commands=cfg.extra_setup_commands,
         expected_actions=GAMEPLAY_ACTIONS,
     )
+    if player_items:
+        cmds = [f"player.additem {item.form_id} {count}" for item, count in player_items if count > 0]
+        if cmds:
+            await harness.bridge.console(cmds)
     spawned = await harness.spawn_container(
         cfg.container_form,
         items,
@@ -353,12 +360,10 @@ async def test_stow_item_full_and_partial(harness: E2EHarness) -> None:
     first_stow = 4
     remainder = total - first_stow
 
-    _, opened_msg = await _setup_and_open_spawned_chest(harness, [])
+    # Populate player inventory BEFORE opening ContainerMenu (FNV snapshots leftItems on open).
+    _, opened_msg = await _setup_and_open_spawned_chest(harness, [], player_items=[(cfg.primary_item, total)])
     if "It is empty." not in opened_msg:
         raise AssertionError(f"Expected empty chest on open, got: {opened_msg!r}")
-
-    # Inject a player stack after reset (empty box reset cleared player inventory).
-    await harness.bridge.console([f"player.additem {cfg.primary_item.form_id} {total}"])
 
     # Query player's own inventory before stowing.
     before_own = harness.neuro.cursor()

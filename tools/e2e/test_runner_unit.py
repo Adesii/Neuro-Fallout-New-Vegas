@@ -263,6 +263,9 @@ class _SimulatedGame:
         self.last_container_listing: list[tuple[int, str, int]] = []
         self.last_own_listing: list[tuple[int, str, int]] = []
         self.has_connected_once = False
+        self.pop_tutorial_on_next_pipboy_equip = False
+        self.pop_tutorial_on_next_vats_shot = False
+        self.resume_after_tutorial: tuple[str, str] | None = None
         self.pending_stub_events: asyncio.Queue[tuple[str, str, str]] = asyncio.Queue()
 
         self.form_names = {CATALOG[k]: CATALOG_DISPLAY_NAMES[k] for k in CATALOG_DISPLAY_NAMES}
@@ -354,6 +357,7 @@ class _SimulatedGame:
                         CATALOG["static_crate"],
                         CATALOG["pillar"],
                         CATALOG["hall_pillar"],
+                        CATALOG["cover_wall"],
                     }
                     self.spawned_objects[ref_hex] = {
                         "form": form,
@@ -687,6 +691,8 @@ class _SimulatedGame:
                         page = int(params.get("index", 0))
                         item_type = str(params.get("type", "All"))
                         raw = [(str(r[0]), int(r[1]), bool(r[2])) for r in self.player_items]
+                        if self.pipboy_open:
+                            raw = [*raw, ("Pip-Boy 3000", 1, True), ("Pip-Boy Glove", 1, True)]
                         body, self.last_own_listing = self._format_page(raw, page=page, item_type=item_type)
                         await res(aid, True)
                         heading = "## Your inventory: Pip-Boy" if self.pipboy_open else "## Your inventory"
@@ -706,7 +712,11 @@ class _SimulatedGame:
 
                     elif name == "open_inventory":
                         self.pipboy_open = True
-                        raw = [(str(r[0]), int(r[1]), bool(r[2])) for r in self.player_items]
+                        raw = [
+                            *[(str(r[0]), int(r[1]), bool(r[2])) for r in self.player_items],
+                            ("Pip-Boy 3000", 1, True),
+                            ("Pip-Boy Glove", 1, True),
+                        ]
                         body, self.last_own_listing = self._format_page(raw, page=0, item_type="All")
                         await res(aid, True)
                         await unreg(self.GAMEPLAY_ACTIONS)
@@ -732,7 +742,15 @@ class _SimulatedGame:
                         await res(aid, True)
                         if name == "equip_item":
                             row[2] = True
-                            await ctx(f"## Inventory\nEquipped {item_name}.", silent=True)
+                            if self.pop_tutorial_on_next_pipboy_equip:
+                                self.pop_tutorial_on_next_pipboy_equip = False
+                                await unreg(self.PIPBOY_ACTIONS)
+                                self.stub_menu = ("close_tutorial", "tutorial", "## Tutorial menu opened")
+                                self.resume_after_tutorial = ("pipboy", f"## Inventory\nEquipped {item_name}.")
+                                await ctx("## Tutorial menu opened\nYou are now inside the tutorial menu.", silent=False)
+                                await reg(["close_tutorial"])
+                            else:
+                                await ctx(f"## Inventory\nEquipped {item_name}.", silent=True)
                         elif name == "unequip_item":
                             row[2] = False
                             await ctx(f"## Inventory\nUnequipped {item_name}.", silent=True)
@@ -820,6 +838,16 @@ class _SimulatedGame:
                         )
 
                     elif name == "vats_queue_shot":
+                        if self.pop_tutorial_on_next_vats_shot:
+                            self.pop_tutorial_on_next_vats_shot = False
+                            await res(aid, True)
+                            await unreg(["vats_queue_shot", "vats_cancel"])
+                            await ctx("VATS action stopped: VATS closed or changed while the shot was being queued.", silent=False)
+                            self.stub_menu = ("close_tutorial", "tutorial", "## Tutorial menu opened")
+                            self.resume_after_tutorial = ("vats", "")
+                            await ctx("## Tutorial menu opened\nYou are now inside the tutorial menu.", silent=False)
+                            await reg(["close_tutorial"])
+                            continue
                         self.vats_shots += 1
                         await res(aid, True)
                         await reg(["vats_queue_shot", "vats_execute", "vats_cancel"])
@@ -858,7 +886,26 @@ class _SimulatedGame:
                             f"## {title_lower} menu\nYou closed the menu. Gameplay controls are available again.",
                             silent=True,
                         )
-                        await reg(self.GAMEPLAY_ACTIONS)
+                        resume = self.resume_after_tutorial
+                        self.resume_after_tutorial = None
+                        if resume and resume[0] == "pipboy":
+                            await reg(self.PIPBOY_ACTIONS)
+                            await ctx(resume[1], silent=True)
+                        elif resume and resume[0] == "vats":
+                            await reg(["vats_queue_shot", "vats_cancel"])
+                            await send(
+                                {
+                                    "command": "actions/force",
+                                    "game": "Fallout: New Vegas",
+                                    "data": {
+                                        "state": f"## VATS\n- Shots queued: {self.vats_shots}\n\n## Targets\n1. **{self.vats_target_name}**",
+                                        "query": "You are in VATS.",
+                                        "action_names": ["vats_queue_shot", "vats_cancel"],
+                                    },
+                                }
+                            )
+                        else:
+                            await reg(self.GAMEPLAY_ACTIONS)
             finally:
                 watcher_task.cancel()
                 try:
@@ -925,7 +972,8 @@ class HarnessLoopbackTests(unittest.IsolatedAsyncioTestCase):
             await harness.bridge.set_start_menu_auto(False)
             await harness.neuro.wait_for_connection(timeout=5.0)
             try:
-                # Pip-Boy inventory
+                # Pip-Boy inventory (including simulated mid-action TutorialMenu + built-in Pip-Boy items)
+                sim.pop_tutorial_on_next_pipboy_equip = True
                 await test_open_query_and_close(harness)
                 await test_equip_and_unequip_weapon_and_armor(harness)
                 await test_use_consumable_item(harness)
@@ -938,10 +986,11 @@ class HarnessLoopbackTests(unittest.IsolatedAsyncioTestCase):
                 await test_move_to_object_and_stop_move(harness)
                 await test_move_to_object_reaches_target(harness)
 
-                # Combat & VATS
+                # Combat & VATS (including simulated delayed VATS TutorialMenu interruption)
                 await test_query_enemies_and_ranged_kill(harness)
                 await test_stop_attack_mid_engagement(harness)
                 await test_cover_refuses_without_approach_and_walks_around(harness)
+                sim.pop_tutorial_on_next_vats_shot = True
                 await test_open_vats_queue_and_cancel(harness)
                 await test_open_vats_queue_and_execute(harness)
 

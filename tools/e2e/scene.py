@@ -23,11 +23,12 @@ CATALOG: dict[str, str] = {
     "footlocker": "0009874E",  # Footlocker01Empty ("Footlocker")
     "crate": "00179B2C",  # NVGSCrateContainerEmpty ("Crate")
     # Cover / obstacle statics (STAT with Havok collision)
-    "sandbag_wall": "000213F2",  # SandbagStraight
-    "sandbag_corner": "000213F4",  # Sandbag90degrees
-    "static_crate": "000E50A1",  # HVEnclaveContainerStatic
+    "sandbag_wall": "000213F2",  # SandbagStraight (93u tall)
+    "sandbag_corner": "000213F4",  # Sandbag90degrees (93u tall)
+    "static_crate": "000E50A1",  # HVEnclaveContainerStatic (low crate, 32u tall)
     "pillar": "0006B256",  # PedWalkPillar01
-    "hall_pillar": "000B39A8",  # EnclaveHallPillar01
+    "hall_pillar": "000B39A8",  # EnclaveHallPillar01 (140x140x327u full-height cover)
+    "cover_wall": "00146C19",  # NVHDTowerRmWallOnly01a (256x95x256u full-height wall)
     # Armor / equipment (ARMO)
     "leather_armor": "00020423",  # ArmorLeather ("Leather Armor")
     "metal_armor": "0003307F",  # ArmorMetal ("Metal Armor")

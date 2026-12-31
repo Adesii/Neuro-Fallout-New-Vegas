@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
+import time
+from typing import Any, Awaitable, Callable, Iterable
 
 from tools.e2e.bridge_client import PingResponse, SpawnResponse, TestBridgeClient
 from tools.e2e.config import E2EConfig, FixtureItem
-from tools.e2e.neuro_server import NeuroMockServer
+from tools.e2e.neuro_server import NeuroMockServer, SdkEvent
 from tools.e2e.scene import SceneObject, build_scene, resolve_form
 
 
@@ -132,6 +133,65 @@ class E2EHarness:
         if ping.held_keys != 0:
             raise AssertionError(f"Expected 0 held DirectInput keys after test, found {ping.held_keys} (ping={ping})")
         return ping
+
+    async def wait_for_context_handling_tutorials(
+        self,
+        *,
+        contains: str | None = None,
+        any_of: Iterable[str] | None = None,
+        silent: bool | None = None,
+        after_cursor: int = 0,
+        timeout: float = 15.0,
+    ) -> SdkEvent:
+        """Wait for a matching context while auto-dismissing any first-time TutorialMenu popups via close_tutorial."""
+        needles = list(any_of) if any_of is not None else []
+        deadline = time.monotonic() + timeout
+        tut_cursor = after_cursor
+
+        while True:
+            if "close_tutorial" in self.neuro.registered_actions:
+                close_res = await self.neuro.call_action("close_tutorial")
+                if not close_res.success:
+                    raise AssertionError(f"Auto-dismissing TutorialMenu via close_tutorial failed: {close_res.message}")
+                await self.neuro.wait_for_actions_absent({"close_tutorial"}, timeout=min(10.0, max(2.0, deadline - time.monotonic())))
+                tut_cursor = self.neuro.cursor()
+
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"Timed out after {timeout:.1f}s waiting for context("
+                    f"contains={contains!r}, any_of={needles!r}, silent={silent!r})"
+                )
+
+            def matches_context_or_tutorial(ev: SdkEvent) -> bool:
+                if ev.direction != "c2s":
+                    return False
+                if ev.command == "context" and ev.seq > after_cursor:
+                    data = ev.payload.get("data", {})
+                    if not isinstance(data, dict):
+                        return False
+                    msg = str(data.get("message", ""))
+                    if silent is not None and bool(data.get("silent")) != silent:
+                        return False
+                    if contains is not None and contains not in msg:
+                        return False
+                    if needles and not any(n in msg for n in needles):
+                        return False
+                    return True
+                if ev.command == "actions/register" and ev.seq > tut_cursor:
+                    actions = ev.payload.get("data", {}).get("actions") or []
+                    return any(isinstance(a, dict) and a.get("name") == "close_tutorial" for a in actions)
+                return False
+
+            ev = await self.neuro.wait_for_event(
+                matches_context_or_tutorial,
+                after_cursor=min(after_cursor, tut_cursor),
+                timeout=remaining,
+                description=f"context(contains={contains!r}, any_of={needles!r}, silent={silent!r}) or close_tutorial",
+            )
+            if ev.command == "context":
+                return ev
+            tut_cursor = ev.seq
 
     async def format_diagnostics(self, since_cursor: int) -> str:
         parts = ["--- Neuro-SDK transcript ---", self.neuro.format_transcript(since_cursor)]

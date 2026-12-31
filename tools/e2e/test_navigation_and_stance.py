@@ -169,12 +169,13 @@ async def test_move_to_object_reaches_target(harness: E2EHarness) -> None:
 
     end_ping = await harness.assert_clean_input()
     if start_ping.player_pos and end_ping.player_pos:
+        moved = _dist_xy(start_ping.player_pos, end_ping.player_pos)
         start_dist = _dist_xy(start_ping.player_pos, spawned["box"].pos)
         end_dist = _dist_xy(end_ping.player_pos, spawned["box"].pos)
-        if end_dist >= start_dist - 100.0:
+        if moved < 120.0 or end_dist >= start_dist - 100.0:
             raise AssertionError(
-                f"Expected player to move significantly closer to Metal Box (start_dist={start_dist:.1f}, "
-                f"end_dist={end_dist:.1f})"
+                f"Expected player to walk significantly closer to Metal Box (moved={moved:.1f}, "
+                f"start_dist={start_dist:.1f}, end_dist={end_dist:.1f})"
             )
 
 

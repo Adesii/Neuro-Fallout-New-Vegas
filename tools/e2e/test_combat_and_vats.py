@@ -75,6 +75,58 @@ async def _open_vats_and_wait_for_force(
     )
 
 
+async def _queue_vats_shot_handling_tutorial(
+    harness: E2EHarness,
+    *,
+    target: int = 1,
+    body_part: int = 1,
+    timeout: float = 20.0,
+) -> SdkEvent:
+    """Queue a VATS shot, retrying once if FNV's delayed first-time VATS TutorialMenu interrupts the first attempt."""
+    for attempt in range(2):
+        before_shot = harness.neuro.cursor()
+        q_shot = await harness.neuro.call_action("vats_queue_shot", {"target": target, "body_part": body_part})
+        if not q_shot.success:
+            raise AssertionError(f"vats_queue_shot failed: {q_shot.message}")
+
+        def shot_queued_or_tutorial(ev: SdkEvent) -> bool:
+            if ev.direction != "c2s":
+                return False
+            if ev.command == "actions/force":
+                data = ev.payload.get("data", {})
+                names = set(str(n) for n in (data.get("action_names") or []))
+                state = str(data.get("state") or "")
+                return {"vats_execute", "vats_cancel"}.issubset(names) and "Shots queued: 1" in state
+            if ev.command == "actions/register":
+                actions = ev.payload.get("data", {}).get("actions") or []
+                return any(isinstance(a, dict) and a.get("name") == "close_tutorial" for a in actions)
+            return False
+
+        ev = await harness.neuro.wait_for_event(
+            shot_queued_or_tutorial,
+            after_cursor=before_shot,
+            timeout=timeout,
+            description="VATS force with Shots queued: 1 or delayed close_tutorial",
+        )
+        if ev.command == "actions/force":
+            return ev
+
+        # Delayed first-time VATS tutorial interrupted the shot; dismiss it and wait for VATS to resume.
+        before_tut = harness.neuro.cursor()
+        close_tut = await harness.neuro.call_action("close_tutorial")
+        if not close_tut.success:
+            raise AssertionError(f"close_tutorial over VATS failed: {close_tut.message}")
+        await harness.neuro.wait_for_force(
+            action_names={"vats_queue_shot", "vats_cancel"},
+            state_contains="## VATS",
+            after_cursor=before_tut,
+            timeout=timeout,
+        )
+        if attempt == 1:
+            break
+    raise AssertionError("VATS shot could not be queued after dismissing tutorial popup.")
+
+
 async def test_query_enemies_and_ranged_kill(harness: E2EHarness) -> None:
     """Spawn a restrained creature in open LOS, equip a rifle, verify query_enemies and ranged kill (todos #34/#56/#57)."""
     await harness.reset_to_empty_box(
@@ -227,7 +279,7 @@ async def test_unarmed_attack_closes_in_and_kills(harness: E2EHarness) -> None:
 
 
 async def test_cover_refuses_without_approach_and_walks_around(harness: E2EHarness) -> None:
-    """Place a solid cover crate between player and target: refuse without approach, walk around and kill with approach: true (todo #55)."""
+    """Place a full-height cover pillar between player and target: refuse without approach, walk around and kill with approach: true (todo #55)."""
     await harness.reset_to_empty_box(
         clear_player_inventory=True,
         extra_commands=("player.setav health 1000",),
@@ -235,7 +287,8 @@ async def test_cover_refuses_without_approach_and_walks_around(harness: E2EHarne
     )
     await harness.build_scene(
         [
-            SceneObject(form="static_crate", forward_m=3.5, right_m=0.0, scale=1.5, alias="cover"),
+            # EnclaveHallPillar01: 140x140x327 units (~2.0m x 2.0m x 4.6m tall) — blocks eye-to-Gecko LOS cleanly.
+            SceneObject(form="hall_pillar", forward_m=3.5, right_m=0.0, alias="cover"),
             SceneObject(
                 form="gecko",
                 forward_m=7.5,
@@ -252,7 +305,7 @@ async def test_cover_refuses_without_approach_and_walks_around(harness: E2EHarne
     _, enemies = await _query_enemies(harness)
     target = _find_enemy(enemies, "Gecko")
     if target.line_of_sight:
-        raise AssertionError(f"Expected blocked LOS behind static_crate cover, but got clear LOS: {target}")
+        raise AssertionError(f"Expected blocked LOS behind hall_pillar cover, but got clear LOS: {target}")
 
     # Default attack without approach must be refused and tell Neuro about approach.
     refused = await harness.neuro.call_action("attack", {"enemy_id": target.id})
@@ -312,19 +365,8 @@ async def test_open_vats_queue_and_cancel(harness: E2EHarness) -> None:
     if "Gecko" not in state1:
         raise AssertionError(f"Expected Gecko in VATS target state, got: {state1!r}")
 
-    # Queue 1 shot on target 1, body part 1.
-    after_f1 = harness.neuro.cursor()
-    q_shot = await harness.neuro.call_action("vats_queue_shot", {"target": 1, "body_part": 1})
-    if not q_shot.success:
-        raise AssertionError(f"vats_queue_shot failed: {q_shot.message}")
-
-    # After queuing a shot, VATS re-opens its force window with vats_execute available.
-    await harness.neuro.wait_for_force(
-        action_names={"vats_queue_shot", "vats_execute", "vats_cancel"},
-        state_contains="Shots queued: 1",
-        after_cursor=after_f1,
-        timeout=15.0,
-    )
+    # Queue 1 shot on target 1, body part 1 (handling any delayed first-time VATS tutorial popup).
+    await _queue_vats_shot_handling_tutorial(harness, target=1, body_part=1)
 
     before_cancel = harness.neuro.cursor()
     cancel_res = await harness.neuro.call_action("vats_cancel")
@@ -366,17 +408,7 @@ async def test_open_vats_queue_and_execute(harness: E2EHarness) -> None:
     target = _find_enemy(enemies, "Radroach")
 
     await _open_vats_and_wait_for_force(harness, target.id)
-
-    after_open = harness.neuro.cursor()
-    q_shot = await harness.neuro.call_action("vats_queue_shot", {"target": 1, "body_part": 1})
-    if not q_shot.success:
-        raise AssertionError(f"vats_queue_shot failed: {q_shot.message}")
-    await harness.neuro.wait_for_force(
-        action_names={"vats_execute", "vats_cancel"},
-        state_contains="Shots queued: 1",
-        after_cursor=after_open,
-        timeout=15.0,
-    )
+    await _queue_vats_shot_handling_tutorial(harness, target=1, body_part=1)
 
     before_exec = harness.neuro.cursor()
     exec_res = await harness.neuro.call_action("vats_execute")
