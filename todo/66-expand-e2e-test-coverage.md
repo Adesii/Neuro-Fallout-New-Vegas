@@ -11,6 +11,20 @@ The deterministic Tier 3 E2E framework (`tools/e2e/` + `src/Debug/TestBridge.*`)
 ## Goal
 Systematically audit existing `todo/to_verify/` items, `todo/archive/` items, and core `src/` handlers to add fast, isolated Tier 3 E2E tests (reusing the single empty-box save `e2e_empty_box` wherever possible, and optional named saves only for real-world terrain/quest scenarios like Primm wrecks).
 
+## Level / Arena Generation Strategy
+1. **Part 1 — Runtime Scene Builder inside `e2e_empty_box` *(implemented, 2026-12-31)*:**
+   - `TestBridge` `spawn` supports explicit 3D local offsets (`forward`, `right`, `up`), `yaw_deg` (`SetAngle Z`), and `scale` (`SetScale`) relative to `PlayerCharacter` position and yaw.
+   - `tools/e2e/scene.py` provides `SceneObject`, `build_scene(...)`, and a `FalloutNV.esm`-verified `CATALOG` of cover statics (`sandbag_wall`, `static_crate`, `pillar`, ...), empty containers, items, weapons/ammo, and creatures.
+   - Covers ~90% of scenarios (cover/LOS `#55`, Havok obstacles for `PathProbe` / `NavGrid` `#45`/`#48`, combat, multi-container rooms) with zero `.esp` rebuilds and zero FNV restarts.
+2. **Part 2 — Offline Python `.esp` + `NAVM` Arena Generator *(planned — high value for navmesh testing)*:**
+   - Because navmesh/pathfinding is the most fragile and critical system in `neuro-fnv`, build a Python generator (`tools/e2e/gen_arena.py`) that compiles declarative JSON/Python room definitions into `Neuro_FNV_TestArena.esp` (`TES4`, `CELL`, `REFR`, `XLOC` locks, `XTEL` load-door portals, and real `NAVM` / `NVNM` triangles + adjacency + spatial grid).
+   - Enables deterministic automated tests for engine topology that runtime spawning cannot create:
+     - Disconnected navmesh islands / gaps / ledges (`#25`, `#26`, `#55` unreachable failure)
+     - Multi-room load doors & locked vs unlocked interior doors (`#25`)
+     - Multi-level ramps/stairs and narrow doorways (`#25`, `#48`)
+     - Multi-navmesh chains (`NavMeshInfoMap` / `NavChain`, `#54`)
+   - **Validation rule:** Round-trip inspect and validate the generated `NVNM` binary layout directly against a real GECK-saved `Neuro_FNV_TestArena.esp` before loading in FNV.
+
 ## Candidate E2E suites to evaluate & build
 1. **Container & Pip-Boy inventory (`ContainerHandler`, `InventoryHandler`, `PipBoyHandler`):**
    - Container partial-stack `loot_item` / `stow_away_item` (quantity clamping, `QuantityMenu`), >15-item pagination (`query_items` page 0/1), category filters (`Weapons`, `Consumerable`, `Misc`), invalid index rejection.

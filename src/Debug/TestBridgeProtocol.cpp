@@ -49,6 +49,27 @@ bool ReadOptionalUint32(const json_object_s *object, std::string_view key, uint3
   return true;
 }
 
+bool ReadOptionalFloat(const json_object_s *object, std::string_view key, std::optional<float> &out,
+                       std::string &error) {
+  const auto *element = FindElement(object, key);
+  if (!element || element->value->type == json_type_null)
+    return true;
+  const auto *num = json_value_as_number(element->value);
+  if (!num) {
+    error = std::string(key) + " must be a finite number.";
+    return false;
+  }
+  float parsed = 0.0f;
+  const char *end = num->number + num->number_size;
+  const auto res = std::from_chars(num->number, end, parsed);
+  if (res.ec != std::errc() || res.ptr != end || !std::isfinite(parsed)) {
+    error = std::string(key) + " must be a finite number.";
+    return false;
+  }
+  out = parsed;
+  return true;
+}
+
 bool IsControlChar(unsigned char ch) { return ch < 0x20 || ch == 0x7F; }
 
 bool ParseConsoleEntry(json_value_s *value, ConsoleCommand &out, std::string &error) {
@@ -168,31 +189,35 @@ std::string FormatFormIdHex(uint32_t formId) {
 
 Vec3 ComputeSpawnPosition(Vec3 origin, float yawRadians, uint32_t distance, uint32_t direction) {
   const float d = static_cast<float>(distance);
-  const float s = std::sin(yawRadians);
-  const float c = std::cos(yawRadians);
-  float dx = 0.0f;
-  float dy = 0.0f;
   switch (direction) {
   case 0: // front
-    dx = s * d;
-    dy = c * d;
-    break;
+    return ComputeLocalOffsetPosition(origin, yawRadians, d, 0.0f, 0.0f);
   case 1: // back
-    dx = -s * d;
-    dy = -c * d;
-    break;
+    return ComputeLocalOffsetPosition(origin, yawRadians, -d, 0.0f, 0.0f);
   case 2: // left
-    dx = -c * d;
-    dy = s * d;
-    break;
+    return ComputeLocalOffsetPosition(origin, yawRadians, 0.0f, -d, 0.0f);
   case 3: // right
-    dx = c * d;
-    dy = -s * d;
-    break;
+    return ComputeLocalOffsetPosition(origin, yawRadians, 0.0f, d, 0.0f);
   default:
-    break;
+    return origin;
   }
-  return {origin.x + dx, origin.y + dy, origin.z};
+}
+
+Vec3 ComputeLocalOffsetPosition(Vec3 origin, float yawRadians, float forward, float right, float up) {
+  const float s = std::sin(yawRadians);
+  const float c = std::cos(yawRadians);
+  // FNV yaw is clockwise from +Y: forward = (sin, cos), right = (cos, -sin).
+  const float dx = s * forward + c * right;
+  const float dy = c * forward - s * right;
+  return {origin.x + dx, origin.y + dy, origin.z + up};
+}
+
+float ComputeWorldYawDegrees(float yawRadians, float relativeYawDeg) {
+  constexpr float kRadToDeg = 180.0f / 3.14159265358979323846f;
+  float deg = std::fmod(yawRadians * kRadToDeg + relativeYawDeg, 360.0f);
+  if (deg < 0.0f)
+    deg += 360.0f;
+  return deg;
 }
 
 bool ParseRequest(std::string_view line, Request &out, std::string &error) {
@@ -289,6 +314,26 @@ bool ParseRequest(std::string_view line, Request &out, std::string &error) {
       return false;
     if (out.spawn.direction > 3) {
       error = "spawn 'direction' must be 0 (front), 1 (back), 2 (left), or 3 (right).";
+      return false;
+    }
+    std::optional<float> forward;
+    std::optional<float> right;
+    std::optional<float> up;
+    if (!ReadOptionalFloat(obj, "forward", forward, error) || !ReadOptionalFloat(obj, "right", right, error) ||
+        !ReadOptionalFloat(obj, "up", up, error))
+      return false;
+    if (forward || right || up) {
+      out.spawn.hasOffsets = true;
+      out.spawn.forward = forward.value_or(0.0f);
+      out.spawn.right = right.value_or(0.0f);
+      out.spawn.up = up.value_or(0.0f);
+    }
+    if (!ReadOptionalFloat(obj, "yaw_deg", out.spawn.yawDeg, error))
+      return false;
+    if (!ReadOptionalFloat(obj, "scale", out.spawn.scale, error))
+      return false;
+    if (out.spawn.scale && (*out.spawn.scale <= 0.0f || *out.spawn.scale > 20.0f)) {
+      error = "spawn 'scale' must be > 0 and <= 20.";
       return false;
     }
     return true;

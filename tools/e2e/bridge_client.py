@@ -124,12 +124,30 @@ class TestBridgeClient:
         *,
         distance: int = 140,
         direction: int = 0,
+        forward: float | None = None,
+        right: float | None = None,
+        up: float | None = None,
+        yaw_deg: float | None = None,
+        scale: float | None = None,
         timeout: float = 15.0,
     ) -> SpawnResponse:
-        resp = await self._request(
-            {"op": "spawn", "form": form, "distance": int(distance), "direction": int(direction)},
-            timeout=timeout,
-        )
+        payload: dict[str, Any] = {"op": "spawn", "form": form}
+        if forward is not None or right is not None or up is not None:
+            if forward is not None:
+                payload["forward"] = float(forward)
+            if right is not None:
+                payload["right"] = float(right)
+            if up is not None:
+                payload["up"] = float(up)
+        else:
+            payload["distance"] = int(distance)
+            payload["direction"] = int(direction)
+        if yaw_deg is not None:
+            payload["yaw_deg"] = float(yaw_deg)
+        if scale is not None:
+            payload["scale"] = float(scale)
+
+        resp = await self._request(payload, timeout=timeout)
         if not resp.get("ok"):
             raise BridgeError(f"spawn({form!r}) failed: {resp.get('error', resp)}")
         pos_raw = resp.get("pos", [0.0, 0.0, 0.0])

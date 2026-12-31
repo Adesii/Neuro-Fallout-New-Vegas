@@ -8,6 +8,7 @@ from typing import Any
 from tools.e2e.bridge_client import PingResponse, SpawnResponse, TestBridgeClient
 from tools.e2e.config import E2EConfig, FixtureItem
 from tools.e2e.neuro_server import NeuroMockServer
+from tools.e2e.scene import SceneObject, build_scene, resolve_form
 
 
 class E2EHarness:
@@ -93,6 +94,28 @@ class E2EHarness:
             if count > 0:
                 commands.append({"cmd": f"additem {item.form_id} {count}", "ref": spawned.ref})
         await self.bridge.console(commands)
+        if settle_seconds > 0:
+            await asyncio.sleep(settle_seconds)
+        return spawned
+
+    async def build_scene(
+        self,
+        objects: list[SceneObject],
+        *,
+        player_items: list[tuple[str | FixtureItem, int]] | None = None,
+        settle_seconds: float = 0.3,
+    ) -> dict[str, SpawnResponse]:
+        """Declaratively build a multi-object test scene inside the shared empty box save."""
+        if player_items:
+            cmds: list[str | dict[str, Any]] = []
+            for item_spec, count in player_items:
+                if count <= 0:
+                    continue
+                item_form = item_spec.form_id if isinstance(item_spec, FixtureItem) else resolve_form(item_spec)
+                cmds.append(f"player.additem {item_form} {count}")
+            if cmds:
+                await self.bridge.console(cmds)
+        spawned = await build_scene(self.bridge, objects)
         if settle_seconds > 0:
             await asyncio.sleep(settle_seconds)
         return spawned

@@ -24,6 +24,7 @@ from tools.e2e.neuro_server import (
     parse_item_listing,
     parse_nearby_objects,
 )
+from tools.e2e.scene import CATALOG, SceneObject, UNITS_PER_METER, resolve_form
 from tools.e2e.test_container_looting import (
     test_basic_loot_single_item,
     test_empty_container,
@@ -173,7 +174,9 @@ class _SimulatedGame:
                     self.next_ref_id += 1
                     name = self.form_names.get(form, "Metal Box")
                     self.spawned_containers[ref_hex] = (name, [])
-                    resp = {"ok": True, "ref": ref_hex, "name": name, "pos": [0.0, float(req.get("distance", 140)), 0.0]}
+                    self.last_spawn_req = req
+                    pos = [float(req.get("right", 0.0)), float(req.get("forward", req.get("distance", 140))), float(req.get("up", 0.0))]
+                    resp = {"ok": True, "ref": ref_hex, "name": name, "pos": pos}
                 elif op == "console":
                     results = []
                     for entry in req["commands"]:
@@ -425,6 +428,51 @@ class HarnessLoopbackTests(unittest.IsolatedAsyncioTestCase):
                 await test_loot_half_stack(harness)
                 await test_loot_quantity_exceeds_stack(harness)
                 await test_loot_all(harness)
+            finally:
+                await harness.stop()
+        finally:
+            await sim.stop()
+
+    async def test_scene_builder_spawns_cover_and_items_with_offsets(self) -> None:
+        sim = _SimulatedGame()
+        await sim.start_bridge()
+        try:
+            cfg = E2EConfig(
+                base_save="e2e_empty_box",
+                bridge_host="127.0.0.1",
+                bridge_port=sim.tcp_port,
+                neuro_host="127.0.0.1",
+                neuro_port=0,
+            )
+            harness = E2EHarness(cfg)
+            await harness.neuro.start()
+            await sim.start_neuro_client(harness.neuro.url)
+            await harness.bridge.connect(timeout=5.0)
+            await harness.neuro.wait_for_connection(timeout=5.0)
+            try:
+                await harness.reset_to_empty_box()
+                spawned = await harness.build_scene(
+                    [
+                        SceneObject(form="sandbag_wall", forward_m=4.0, right_m=0.0, yaw_deg=90.0, scale=1.2, alias="cover"),
+                        SceneObject(
+                            form="metal_box",
+                            forward_m=6.0,
+                            right_m=-1.5,
+                            clear_inventory=True,
+                            items=(("stimpak", 3),),
+                            alias="chest",
+                        ),
+                    ],
+                    player_items=[("varmint_rifle", 1), ("ammo_556", 20)],
+                    settle_seconds=0.0,
+                )
+                self.assertIn("cover", spawned)
+                self.assertIn("chest", spawned)
+                self.assertAlmostEqual(spawned["cover"].pos[1], 4.0 * UNITS_PER_METER, places=2)
+                self.assertAlmostEqual(spawned["chest"].pos[0], -1.5 * UNITS_PER_METER, places=2)
+                self.assertAlmostEqual(spawned["chest"].pos[1], 6.0 * UNITS_PER_METER, places=2)
+                self.assertEqual(resolve_form("sandbag_wall"), CATALOG["sandbag_wall"])
+                self.assertEqual(sim.spawned_containers[spawned["chest"].ref][1], [("Stimpak", 3)])
             finally:
                 await harness.stop()
         finally:

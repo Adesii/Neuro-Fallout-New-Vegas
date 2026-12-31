@@ -25,8 +25,17 @@ struct SpawnRequest {
   // Either a numeric base FormID (when formId is set) or an Editor ID string (when editorId is non-empty).
   std::optional<uint32_t> formId;
   std::string editorId;
-  uint32_t distance = 140; // ~2 m in game units (69.99 units/m)
+  uint32_t distance = 140; // ~2 m in game units (69.99 units/m), used when explicit offsets are omitted
   uint32_t direction = 0;  // FNV PlaceAtMe direction: 0=front, 1=back, 2=left, 3=right
+  // Optional explicit local offsets (in game units) relative to player position and yaw.
+  bool hasOffsets = false;
+  float forward = 0.0f;
+  float right = 0.0f;
+  float up = 0.0f;
+  // Optional yaw offset in degrees relative to player facing (applied via SetAngle Z).
+  std::optional<float> yawDeg;
+  // Optional uniform scale (0 < scale <= 20, applied via SetScale).
+  std::optional<float> scale;
 };
 
 struct Request {
@@ -72,6 +81,12 @@ struct Vec3 {
 // Computes world position offset from an anchor along FNV's clockwise-from-+Y yaw (radians).
 // direction: 0=front, 1=back, 2=left, 3=right.
 Vec3 ComputeSpawnPosition(Vec3 origin, float yawRadians, uint32_t distance, uint32_t direction);
+
+// Computes world position from explicit local (forward, right, up) offsets in game units relative to origin and yaw.
+Vec3 ComputeLocalOffsetPosition(Vec3 origin, float yawRadians, float forward, float right, float up);
+
+// Computes normalized [0, 360) world yaw in degrees from player yaw (radians) + relative offset (degrees).
+float ComputeWorldYawDegrees(float yawRadians, float relativeYawDeg);
 
 // Parses a TCP port from an environment variable string. Returns nullopt if unset, empty, or outside 1..65535.
 std::optional<uint16_t> ParsePort(const char *envValue);

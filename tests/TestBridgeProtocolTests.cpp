@@ -198,6 +198,39 @@ TEST("TestBridge.ComputeSpawnPosition") {
   const auto eastFront = ComputeSpawnPosition(origin, kHalfPi, 150, 0);
   CHECK(std::abs(eastFront.x - 160.0f) < 0.01f);
   CHECK(std::abs(eastFront.y - 20.0f) < 0.01f);
+
+  // Explicit 3D local offsets (forward, right, up).
+  const auto offset = ComputeLocalOffsetPosition(origin, kHalfPi, 200.0f, 50.0f, 12.5f);
+  CHECK(std::abs(offset.x - 210.0f) < 0.01f);
+  CHECK(std::abs(offset.y - (-30.0f)) < 0.01f);
+  CHECK(std::abs(offset.z - 17.5f) < 0.01f);
+
+  // World yaw wrapping into [0, 360).
+  CHECK(std::abs(ComputeWorldYawDegrees(kHalfPi, 90.0f) - 180.0f) < 0.01f);
+  CHECK(std::abs(ComputeWorldYawDegrees(0.0f, -90.0f) - 270.0f) < 0.01f);
+  CHECK(std::abs(ComputeWorldYawDegrees(kHalfPi, 300.0f) - 30.0f) < 0.01f);
+}
+
+TEST("TestBridge.ParseRequest_SpawnOffsetsYawScale") {
+  Request req;
+  std::string err;
+
+  REQUIRE(ParseRequest(
+      R"({"op":"spawn","form":"000213F2","forward":280.5,"right":-70.0,"up":10,"yaw_deg":90,"scale":1.5})", req, err));
+  CHECK(req.op == Op::Spawn);
+  CHECK(req.spawn.hasOffsets);
+  CHECK(std::abs(req.spawn.forward - 280.5f) < 0.01f);
+  CHECK(std::abs(req.spawn.right - (-70.0f)) < 0.01f);
+  CHECK(std::abs(req.spawn.up - 10.0f) < 0.01f);
+  REQUIRE(req.spawn.yawDeg.has_value());
+  CHECK(std::abs(*req.spawn.yawDeg - 90.0f) < 0.01f);
+  REQUIRE(req.spawn.scale.has_value());
+  CHECK(std::abs(*req.spawn.scale - 1.5f) < 0.01f);
+
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"000213F2","scale":0})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"000213F2","scale":-1})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"000213F2","scale":25})", req, err));
+  CHECK(!ParseRequest(R"({"op":"spawn","form":"000213F2","forward":"far"})", req, err));
 }
 
 } // namespace
