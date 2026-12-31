@@ -7,7 +7,7 @@
   "log_path": null,
   "looting": {
     "container_form": "00096D5E",
-    "spawn_distance": 140,
+    "spawn_distance": 210,
     "spawn_direction": 0,
     "primary_item": {
       "form_id": "00015169",

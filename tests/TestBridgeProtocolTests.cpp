@@ -1,5 +1,6 @@
 #include "Debug/TestBridgeProtocol.hpp"
 #include "TestFramework.hpp"
+#include <cmath>
 
 using namespace TestBridge::Protocol;
 
@@ -173,6 +174,30 @@ TEST("TestBridge.ParseRequest_Spawn") {
   CHECK(!ParseRequest(R"({"op":"spawn","form":"bad form!"})", req, err));
   CHECK(!ParseRequest(R"({"op":"spawn","form":"00096D5E","direction":4})", req, err));
   CHECK(!ParseRequest(R"({"op":"spawn","form":"00096D5E","distance":-5})", req, err));
+}
+
+TEST("TestBridge.ComputeSpawnPosition") {
+  constexpr float kHalfPi = 1.57079632679f;
+  const Vec3 origin{10.0f, 20.0f, 5.0f};
+
+  // Yaw 0 = North (+Y).
+  const auto northFront = ComputeSpawnPosition(origin, 0.0f, 200, 0);
+  CHECK(std::abs(northFront.x - 10.0f) < 0.01f);
+  CHECK(std::abs(northFront.y - 220.0f) < 0.01f);
+  CHECK(std::abs(northFront.z - 5.0f) < 0.01f);
+
+  const auto northRight = ComputeSpawnPosition(origin, 0.0f, 100, 3);
+  CHECK(std::abs(northRight.x - 110.0f) < 0.01f);
+  CHECK(std::abs(northRight.y - 20.0f) < 0.01f);
+
+  const auto northLeft = ComputeSpawnPosition(origin, 0.0f, 100, 2);
+  CHECK(std::abs(northLeft.x - (-90.0f)) < 0.01f);
+  CHECK(std::abs(northLeft.y - 20.0f) < 0.01f);
+
+  // Yaw +pi/2 = East (+X).
+  const auto eastFront = ComputeSpawnPosition(origin, kHalfPi, 150, 0);
+  CHECK(std::abs(eastFront.x - 160.0f) < 0.01f);
+  CHECK(std::abs(eastFront.y - 20.0f) < 0.01f);
 }
 
 } // namespace

@@ -31,7 +31,7 @@ class LootingFixtureConfig:
     """Tier 3 looting parameters; tests dynamically spawn the chest inside the shared empty box save."""
 
     container_form: str = DEFAULT_CONTAINER_FORM
-    spawn_distance: int = 140  # ~2 m in front of player (69.99 game units/m)
+    spawn_distance: int = 210  # ~3 m in front of player (69.99 game units/m)
     spawn_direction: int = 0  # 0=front, 1=back, 2=left, 3=right
     primary_item: FixtureItem = field(default_factory=lambda: DEFAULT_PRIMARY_ITEM)
     secondary_item: FixtureItem = field(default_factory=lambda: DEFAULT_SECONDARY_ITEM)
@@ -79,7 +79,7 @@ def load_config(path: Path) -> E2EConfig:
         log_path=Path(log_path_raw) if log_path_raw else None,
         looting=LootingFixtureConfig(
             container_form=str(looting_raw.get("container_form", DEFAULT_CONTAINER_FORM)),
-            spawn_distance=int(looting_raw.get("spawn_distance", 140)),
+            spawn_distance=int(looting_raw.get("spawn_distance", 210)),
             spawn_direction=int(looting_raw.get("spawn_direction", 0)),
             primary_item=read_item("primary_item", DEFAULT_PRIMARY_ITEM),
             secondary_item=read_item("secondary_item", DEFAULT_SECONDARY_ITEM),

@@ -63,6 +63,16 @@ struct SpawnOutcome {
   float z = 0.0f;
 };
 
+struct Vec3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+// Computes world position offset from an anchor along FNV's clockwise-from-+Y yaw (radians).
+// direction: 0=front, 1=back, 2=left, 3=right.
+Vec3 ComputeSpawnPosition(Vec3 origin, float yawRadians, uint32_t distance, uint32_t direction);
+
 // Parses a TCP port from an environment variable string. Returns nullopt if unset, empty, or outside 1..65535.
 std::optional<uint16_t> ParsePort(const char *envValue);
 

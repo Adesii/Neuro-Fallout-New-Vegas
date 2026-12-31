@@ -1,6 +1,7 @@
 #include "TestBridgeProtocol.hpp"
 #include "json.h"
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iomanip>
@@ -163,6 +164,35 @@ std::string FormatFormIdHex(uint32_t formId) {
   char buf[16];
   std::snprintf(buf, sizeof(buf), "%08X", formId);
   return std::string(buf);
+}
+
+Vec3 ComputeSpawnPosition(Vec3 origin, float yawRadians, uint32_t distance, uint32_t direction) {
+  const float d = static_cast<float>(distance);
+  const float s = std::sin(yawRadians);
+  const float c = std::cos(yawRadians);
+  float dx = 0.0f;
+  float dy = 0.0f;
+  switch (direction) {
+  case 0: // front
+    dx = s * d;
+    dy = c * d;
+    break;
+  case 1: // back
+    dx = -s * d;
+    dy = -c * d;
+    break;
+  case 2: // left
+    dx = -c * d;
+    dy = s * d;
+    break;
+  case 3: // right
+    dx = c * d;
+    dy = -s * d;
+    break;
+  default:
+    break;
+  }
+  return {origin.x + dx, origin.y + dy, origin.z};
 }
 
 bool ParseRequest(std::string_view line, Request &out, std::string &error) {

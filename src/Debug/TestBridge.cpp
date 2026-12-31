@@ -10,8 +10,10 @@
 #include "common.hpp"
 #include "hooks/Hooks_DirectInput8Create.h"
 #include "itr/internal/EngineFunctions.h"
+#include "utils/AimUtils.hpp"
 #include "utils/WorldUtils.hpp"
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -188,10 +190,26 @@ void HandleSpawn(const Protocol::SpawnRequest &req) {
     return;
   }
 
-  TESObjectREFR *spawned = PlaceAtMeEngine(player, baseForm, 1, req.distance, req.direction, 1.0f);
+  TESObjectREFR *spawned = PlaceAtMeEngine(player, baseForm, 1, 0, 0, 1.0f);
   if (!spawned) {
     SendResponse(Protocol::FormatError("PlaceAtMe failed to create reference."));
     return;
+  }
+
+  // PlaceAtMe's built-in distance offset can fall back to the player's feet in interior/1st-person setups; position
+  // explicitly along the player's yaw with SetPos so placement is deterministic and updates 3D/Havok state.
+  if (req.distance > 0 && g_consoleInterface && g_consoleInterface->RunScriptLine2) {
+    const NiPoint3 origin = player->GetPos();
+    const float yaw = AimUtils::EffectiveYaw(player);
+    const Protocol::Vec3 target =
+        Protocol::ComputeSpawnPosition({origin.x, origin.y, origin.z}, yaw, req.distance, req.direction);
+    char cmdBuf[96];
+    std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos X %.2f", target.x);
+    g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+    std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Y %.2f", target.y);
+    g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
+    std::snprintf(cmdBuf, sizeof(cmdBuf), "SetPos Z %.2f", target.z);
+    g_consoleInterface->RunScriptLine2(cmdBuf, spawned, true);
   }
 
   const char *fullName = spawned->GetFullName();
